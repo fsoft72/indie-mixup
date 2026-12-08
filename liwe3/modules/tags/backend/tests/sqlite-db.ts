@@ -23,6 +23,7 @@ export const createSqliteDb = ( ddl : string ) => {
 		stmt.setReturnArrays( true );
 		const rows = stmt.all( ...( params as any[] ) ) as unknown[][];
 
-		return { rows: method === 'get' ? ( rows[0] ?? [] ) : rows };
+		// `get` with no row must yield undefined (as D1 does), not an object of undefined fields
+		return { rows: method === 'get' ? rows[0] : rows };
 	} );
 };

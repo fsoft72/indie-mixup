@@ -1,7 +1,7 @@
 import { browser } from '$app/environment';
 import type { UserAuth } from '@frontend/liwe3';
 import { apiClient } from '@frontend/liwe3';
-import { user_2fa_verify, user_change_identity, user_login, user_logout, user_me, user_password_change_expired } from './actions';
+import { user_2fa_verify, user_change_identity, user_login, user_logout, user_me, user_password_change_expired, user_password_forgot, user_password_reset } from './actions';
 
 // create a writable store for the LiWEUser
 const user : UserAuth = $state(
@@ -68,6 +68,16 @@ const store = {
 		apiClient.setToken( res.data!.token ?? '' );
 
 		return res;
+	},
+
+	// ask for a password reset link (the answer never tells if the email exists)
+	async forgotPassword ( email : string ) {
+		return user_password_forgot( { email } );
+	},
+
+	// set a new password with the token received by email
+	async resetPassword ( token : string, password : string ) {
+		return user_password_reset( { token, password } );
 	},
 
 	async changeIdentity ( id_user : string ) {

@@ -1,662 +1,604 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { LiWECtx } from '@backend/liwe3';
+import { eq } from 'drizzle-orm';
 import {
-	tag_add,
-	tag_bulk_add,
-	tag_bulk_remove,
-	tag_find_by_affinity,
-	tag_find_by_tags,
-	tag_list_by_module,
-	tag_list_by_object,
-	tag_merge,
-	tag_object,
-	tag_remove_object,
-	tag_search,
-	tag_stats,
-	tag_update_relevance,
+	tags_bulk_add,
+	tags_bulk_del,
+	tags_find_by_affinity,
+	tags_find_by_tags,
+	tags_list,
+	tags_list_by_module,
+	tags_merge,
+	tags_obj_add,
+	tags_obj_del,
+	tags_obj_list,
+	tags_relevance_update,
+	tags_search,
+	tags_stats,
+	tags_tag_add,
 } from '../src/methods';
-import {
-	createMockChain,
-	createTestApp,
-	createTestTag,
-	createTestTaggable,
-	resetMocks,
-} from './setup';
+import { taggables, tags } from '../src/schema';
+import { type TestDb, USER_A, USER_B, makeCtx, newDb } from './helpers';
 
-describe('Tags Module - Database Methods', () => {
-	let app : any;
+let db : TestDb;
+let ctx : LiWECtx;
 
-	beforeEach( () => {
-		app = createTestApp();
-		resetMocks( app );
+/**
+ * Creates a tag in the context domain and fails the test when it cannot.
+ *
+ * @param c - The context
+ * @param name - The tag name (the slug is derived from it)
+ * @param extra - Extra tag fields
+ * @returns The created tag
+ */
+const addTag = async ( c : LiWECtx, name : string, extra : Record<string, unknown> = {} ) => {
+	const res = await tags_tag_add( c, { name, ...extra } as any );
+	if ( !res.ok ) throw new Error( `tag_add failed: ${res.message}` );
+
+	return res.data!.tag;
+};
+
+/**
+ * Tags an object and fails the test when it cannot.
+ *
+ * @param c - The context
+ * @param tag_slug - The tag slug
+ * @param module - The object module
+ * @param id_object - The object id
+ * @param extra - Extra assignment params (relevance, auto_tagged)
+ */
+const tagObj = async ( c : LiWECtx, tag_slug : string, module : string, id_object : string, extra : Record<string, unknown> = {} ) => {
+	const res = await tags_obj_add( c, { tag_slug, module, id_object, ...extra } as any );
+	if ( !res.ok ) throw new Error( `obj_add failed: ${res.message}` );
+};
+
+beforeEach( () => {
+	db = newDb();
+	ctx = makeCtx( db, USER_A );
+} );
+
+describe('tags_tag_add', () => {
+	it('creates an active tag in the caller domain, with defaults and a generated slug', async () => {
+		const res = await tags_tag_add( ctx, { name: 'Backend API!', color: '#FF8800', category: 'dev' } as any );
+
+		expect( res.ok ).toBe( true );
+		const tag = res.data!.tag;
+		expect( tag.id ).toMatch( /^tag\./ );
+		expect( tag.slug ).toBe( 'backend-api' );
+		expect( tag.domain ).toBe( 'dom-a' );
+		expect( tag.is_active ).toBe( true );
+		expect( tag.weight ).toBe( 1 );
+		expect( tag.updated_by ).toBe( 'user.a' );
+	});
+
+	it('keeps an explicit slug and weight', async () => {
+		const tag = await addTag( ctx, 'JavaScript', { slug: 'js', weight: 5 } );
+
+		expect( tag.slug ).toBe( 'js' );
+		expect( tag.weight ).toBe( 5 );
+	});
+
+	it('rejects a missing or blank name, a bad color and an out of range weight with 400', async () => {
+		expect( ( await tags_tag_add( ctx, {} as any ) ).status ).toBe( 400 );
+		expect( ( await tags_tag_add( ctx, { name: '   ' } as any ) ).status ).toBe( 400 );
+		expect( ( await tags_tag_add( ctx, { name: 'x', color: 'red' } as any ) ).status ).toBe( 400 );
+		expect( ( await tags_tag_add( ctx, { name: 'x', weight: 11 } as any ) ).status ).toBe( 400 );
+		expect( ( await tags_tag_add( ctx, { name: 'x', weight: -1 } as any ) ).status ).toBe( 400 );
+		expect( ( await tags_tag_add( ctx, { name: '!!!' } as any ) ).status ).toBe( 400 );
+	});
+
+	it('coerces a string weight to a number', async () => {
+		const tag = await addTag( ctx, 'Weighted', { weight: '2.5' } );
+
+		expect( tag.weight ).toBe( 2.5 );
+	});
+
+	it('rejects a duplicate slug or name inside the same domain with 409', async () => {
+		await addTag( ctx, 'Urgent' );
+
+		const same_slug = await tags_tag_add( ctx, { name: 'Other', slug: 'urgent' } as any );
+		const same_name = await tags_tag_add( ctx, { name: 'Urgent', slug: 'urgent-2' } as any );
+
+		expect( same_slug.status ).toBe( 409 );
+		expect( same_slug.error?.code ).toBe( 'DUPLICATE_TAG' );
+		expect( same_name.status ).toBe( 409 );
+	});
+
+	it('allows the same slug in another domain', async () => {
+		await addTag( ctx, 'Urgent' );
+		const other = await tags_tag_add( makeCtx( db, USER_B ), { name: 'Urgent' } as any );
+
+		expect( other.ok ).toBe( true );
+		expect( other.data!.tag.domain ).toBe( 'dom-b' );
+	});
+
+	it('uses the "_" domain when there is no user', async () => {
+		const tag = await addTag( makeCtx( db, null ), 'System' );
+
+		expect( tag.domain ).toBe( '_' );
+		expect( tag.updated_by ).toBeNull();
+	});
+});
+
+describe('tags_obj_add / tags_obj_del / tags_obj_list', () => {
+	it('tags an object, lists its tags and untags it', async () => {
+		await addTag( ctx, 'Urgent', { color: '#FF0000' } );
+		await addTag( ctx, 'Later' );
+
+		const added = await tags_obj_add( ctx, { tag_slug: 'urgent', module: 'kanban', id_object: 'card.1', relevance: 0.9 } as any );
+		expect( added.ok ).toBe( true );
+		expect( added.data!.taggable.id ).toMatch( /^tgb\./ );
+		expect( added.data!.taggable.relevance_score ).toBe( 0.9 );
+		expect( added.data!.taggable.auto_tagged ).toBe( false );
+		expect( added.data!.taggable.updated_by ).toBe( 'user.a' );
+		await tagObj( ctx, 'later', 'kanban', 'card.1', { relevance: 0.2, auto_tagged: 'true' } );
+
+		const listed = await tags_obj_list( ctx, { module: 'kanban', id_object: 'card.1' } as any );
+		expect( listed.ok ).toBe( true );
+		// ordered by relevance, highest first
+		expect( listed.data!.tags.map( ( t : any ) => t.tagSlug ) ).toEqual( [ 'urgent', 'later' ] );
+		expect( listed.data!.tags[0].color ).toBe( '#FF0000' );
+		expect( listed.data!.tags[1].auto_tagged ).toBe( true );
+
+		const removed = await tags_obj_del( ctx, { tag_slug: 'urgent', module: 'kanban', id_object: 'card.1' } as any );
+		expect( removed.data ).toEqual( { removed: true, message: 'Tag removed successfully' } );
+
+		const after = await tags_obj_list( ctx, { module: 'kanban', id_object: 'card.1' } as any );
+		expect( after.data!.tags.map( ( t : any ) => t.tagSlug ) ).toEqual( [ 'later' ] );
+	});
+
+	it('defaults the relevance to 1.0', async () => {
+		await addTag( ctx, 'Urgent' );
+		const added = await tags_obj_add( ctx, { tag_slug: 'urgent', module: 'kanban', id_object: 'card.1' } as any );
+
+		expect( added.data!.taggable.relevance_score ).toBe( 1 );
+	});
+
+	it('answers 404 for an unknown tag, 409 for a duplicate assignment, 400 for invalid params', async () => {
+		await addTag( ctx, 'Urgent' );
+		await tagObj( ctx, 'urgent', 'kanban', 'card.1' );
+
+		expect( ( await tags_obj_add( ctx, { tag_slug: 'nope', module: 'kanban', id_object: 'card.1' } as any ) ).status ).toBe( 404 );
+		expect( ( await tags_obj_add( ctx, { tag_slug: 'urgent', module: 'kanban', id_object: 'card.1' } as any ) ).status ).toBe( 409 );
+		expect( ( await tags_obj_add( ctx, { tag_slug: 'urgent', module: 'kanban' } as any ) ).status ).toBe( 400 );
+		expect( ( await tags_obj_add( ctx, { tag_slug: 'urgent', module: 'kanban', id_object: 'c', relevance: 2 } as any ) ).status ).toBe( 400 );
+	});
+
+	it('obj_del reports an unassigned tag and answers 404 for an unknown tag', async () => {
+		await addTag( ctx, 'Urgent' );
+
+		const not_assigned = await tags_obj_del( ctx, { tag_slug: 'urgent', module: 'kanban', id_object: 'card.1' } as any );
+		expect( not_assigned.data ).toEqual( { removed: false, message: 'Tag was not assigned to this object' } );
+
+		expect( ( await tags_obj_del( ctx, { tag_slug: 'nope', module: 'kanban', id_object: 'card.1' } as any ) ).status ).toBe( 404 );
+	});
+
+	it('obj_list hides inactive tags unless active_only is false', async () => {
+		await addTag( ctx, 'Old' );
+		await tagObj( ctx, 'old', 'kanban', 'card.1' );
+		await db.update( tags ).set( { is_active: false } ).where( eq( tags.slug, 'old' ) ).run();
+
+		const active = await tags_obj_list( ctx, { module: 'kanban', id_object: 'card.1' } as any );
+		const all = await tags_obj_list( ctx, { module: 'kanban', id_object: 'card.1', active_only: 'false' } as any );
+
+		expect( active.data!.tags ).toEqual( [] );
+		expect( all.data!.tags.map( ( t : any ) => t.tagSlug ) ).toEqual( [ 'old' ] );
+	});
+});
+
+describe('domain isolation', () => {
+	it('a domain cannot see, use or remove the tags of another domain', async () => {
+		const ctx_b = makeCtx( db, USER_B );
+		await addTag( ctx, 'Urgent' );
+		await tagObj( ctx, 'urgent', 'kanban', 'card.1' );
+
+		expect( ( await tags_list( ctx_b, {} as any ) ).data ).toEqual( { tags: [], total: 0 } );
+		expect( ( await tags_search( ctx_b, { query: 'urg' } as any ) ).data!.tags ).toEqual( [] );
+		expect( ( await tags_obj_list( ctx_b, { module: 'kanban', id_object: 'card.1' } as any ) ).data!.tags ).toEqual( [] );
+		expect( ( await tags_obj_add( ctx_b, { tag_slug: 'urgent', module: 'kanban', id_object: 'card.2' } as any ) ).status ).toBe( 404 );
+		expect( ( await tags_obj_del( ctx_b, { tag_slug: 'urgent', module: 'kanban', id_object: 'card.1' } as any ) ).status ).toBe( 404 );
+		expect( ( await tags_find_by_tags( ctx_b, { tag_slugs: [ 'urgent' ], target_module: 'kanban' } as any ) ).status ).toBe( 404 );
+		expect( ( await tags_stats( ctx_b, {} as any ) ).data!.stats ).toEqual( [] );
+		expect( ( await tags_list_by_module( ctx_b, { module: 'kanban' } as any ) ).data!.objects ).toEqual( [] );
+		expect( ( await tags_merge( ctx_b, { source_tag_slug: 'urgent', target_tag_slug: 'x' } as any ) ).status ).toBe( 404 );
+
+		// the tag of dom-a is untouched
+		expect( ( await tags_obj_list( ctx, { module: 'kanban', id_object: 'card.1' } as any ) ).data!.tags ).toHaveLength( 1 );
+	});
+
+	it('the same object id can carry same-slug tags of two domains independently', async () => {
+		const ctx_b = makeCtx( db, USER_B );
+		await addTag( ctx, 'Urgent' );
+		await addTag( ctx_b, 'Urgent' );
+		await tagObj( ctx, 'urgent', 'kanban', 'card.1' );
+		await tagObj( ctx_b, 'urgent', 'kanban', 'card.1' );
+
+		await tags_bulk_add( ctx_b, { tag_slugs: [ 'urgent' ], module: 'kanban', id_object: 'card.1', overwrite_existing: true } as any );
+		await tags_obj_del( ctx_b, { tag_slug: 'urgent', module: 'kanban', id_object: 'card.1' } as any );
+
+		expect( ( await tags_obj_list( ctx, { module: 'kanban', id_object: 'card.1' } as any ) ).data!.tags ).toHaveLength( 1 );
+		expect( ( await tags_obj_list( ctx_b, { module: 'kanban', id_object: 'card.1' } as any ) ).data!.tags ).toEqual( [] );
+	});
+});
+
+describe('tags_list', () => {
+	beforeEach( async () => {
+		await addTag( ctx, 'Charlie', { category: 'b', weight: 1 } );
+		await addTag( ctx, 'Alpha', { category: 'a', weight: 3 } );
+		await addTag( ctx, 'Bravo', { category: 'a', weight: 2 } );
+		await addTag( ctx, 'Delta', { category: 'a' } );
+		await db.update( tags ).set( { is_active: false } ).where( eq( tags.slug, 'delta' ) ).run();
 	} );
 
-	describe('tag_add', () => {
-		it('should successfully add a new tag', async () => {
-			const newTag = createTestTag();
-			const mockChain = createMockChain( [ newTag ] );
-			app.db.insert.mockReturnValue( mockChain );
+	it('lists the active tags sorted by name with the total', async () => {
+		const res = await tags_list( ctx, {} as any );
 
-			const params = {
-				name: 'Test Tag',
-				slug: 'test-tag',
-				description: 'A test tag',
-				color: '#FF0000',
-				category: 'test',
-				weight: 5.0,
-				updated_by: 'user123',
-			};
-
-			const result = await tag_add( app, params );
-
-			expect( result.success ).toBe( true );
-			expect( result.tag ).toEqual( newTag );
-			expect( app.db.insert ).toHaveBeenCalledTimes( 1 );
-		});
-
-		it('should generate slug from name when not provided', async () => {
-			const newTag = createTestTag( { slug: 'test-tag-name' } );
-			app.db.insert.mockReturnValue( mockInsertResponse( newTag ) );
-
-			const params = {
-				name: 'Test Tag Name',
-				description: 'A test tag',
-			};
-
-			const result = await tag_add( app, params );
-
-			expect( result.success ).toBe( true );
-		});
-
-		it('should handle duplicate tag name/slug error', async () => {
-			const error = new Error( 'Constraint failed' );
-			error.code = 'SQLITE_CONSTRAINT_UNIQUE';
-
-			app.db.insert.mockReturnValue( {
-				values: vi.fn().mockReturnThis(),
-				returning: vi.fn().mockRejectedValue( error ),
-			} );
-
-			const params = {
-				name: 'Duplicate Tag',
-			};
-
-			const result = await tag_add( app, params );
-
-			expect( result.success ).toBe( false );
-			expect( result.error ).toBe( 'Tag name or slug already exists' );
-		});
-
-		it('should handle database error', async () => {
-			const error = new Error( 'Database connection failed' );
-
-			app.db.insert.mockReturnValue( {
-				values: vi.fn().mockReturnThis(),
-				returning: vi.fn().mockRejectedValue( error ),
-			} );
-
-			const params = {
-				name: 'Test Tag',
-			};
-
-			const result = await tag_add( app, params );
-
-			expect( result.success ).toBe( false );
-			expect( result.error ).toBe( 'Database error' );
-			expect( result.details ).toBe( 'Database connection failed' );
-		});
-
-		it('should validate parameters', async () => {
-			const params = {
-				name: '', // Invalid: empty name
-			};
-
-			const result = await tag_add( app, params );
-
-			expect( result.success ).toBe( false );
-			expect( result.error ).toBe( 'Invalid parameters' );
-		});
-
-		it('should validate color format', async () => {
-			const params = {
-				name: 'Test Tag',
-				color: 'not-a-hex-color', // Invalid color format
-			};
-
-			const result = await tag_add( app, params );
-
-			expect( result.success ).toBe( false );
-			expect( result.error ).toBe( 'Invalid parameters' );
-		});
+		expect( res.data!.total ).toBe( 3 );
+		expect( res.data!.tags.map( ( t : any ) => t.slug ) ).toEqual( [ 'alpha', 'bravo', 'charlie' ] );
 	});
 
-	describe('tag_object', () => {
-		it('should successfully tag an object', async () => {
-			const existingTag = createTestTag();
-			const newTaggable = createTestTaggable();
+	it('paginates, filters by category, includes inactive tags and sorts by weight', async () => {
+		const page = await tags_list( ctx, { limit: '1', offset: '1' } as any );
+		expect( page.data!.total ).toBe( 3 );
+		expect( page.data!.tags.map( ( t : any ) => t.slug ) ).toEqual( [ 'bravo' ] );
 
-			app.db.select.mockReturnValue( mockSelectResponse( [ existingTag ] ) );
-			app.db.insert.mockReturnValue( mockInsertResponse( newTaggable ) );
+		const cat = await tags_list( ctx, { category: 'a' } as any );
+		expect( cat.data!.tags.map( ( t : any ) => t.slug ) ).toEqual( [ 'alpha', 'bravo' ] );
 
-			const params = {
-				tag_slug: 'test-tag',
-				id_object: 'obj123',
-				module: 'test-module',
-				relevance: 0.8,
-				updated_by: 'user123',
-				auto_tagged: false,
-			};
+		const all = await tags_list( ctx, { active_only: 'false' } as any );
+		expect( all.data!.total ).toBe( 4 );
 
-			const result = await tag_object( app, params );
-
-			expect( result.success ).toBe( true );
-			expect( result.taggable ).toEqual( newTaggable );
-		});
-
-		it('should fail if tag not found', async () => {
-			app.db.select.mockReturnValue( mockSelectResponse( [] ) );
-
-			const params = {
-				tag_slug: 'non-existent-tag',
-				id_object: 'obj123',
-				module: 'test-module',
-			};
-
-			const result = await tag_object( app, params );
-
-			expect( result.success ).toBe( false );
-			expect( result.error ).toBe( "Tag with slug 'non-existent-tag' not found" );
-		});
-
-		it('should handle duplicate tagging error', async () => {
-			const existingTag = createTestTag();
-			const error = new Error( 'Constraint failed' );
-			error.code = 'SQLITE_CONSTRAINT_UNIQUE';
-
-			app.db.select.mockReturnValue( mockSelectResponse( [ existingTag ] ) );
-			app.db.insert.mockReturnValue( {
-				values: vi.fn().mockReturnThis(),
-				returning: vi.fn().mockRejectedValue( error ),
-			} );
-
-			const params = {
-				tag_slug: 'test-tag',
-				id_object: 'obj123',
-				module: 'test-module',
-			};
-
-			const result = await tag_object( app, params );
-
-			expect( result.success ).toBe( false );
-			expect( result.error ).toBe( 'Object already has this tag' );
-		});
-
-		it('should validate parameters', async () => {
-			const params = {
-				tag_slug: '', // Invalid: empty slug
-				id_object: 'obj123',
-				module: 'test-module',
-			};
-
-			const result = await tag_object( app, params );
-
-			expect( result.success ).toBe( false );
-			expect( result.error ).toBe( 'Invalid parameters' );
-		});
+		const by_weight = await tags_list( ctx, { order_by: 'weight', order_direction: 'desc' } as any );
+		expect( by_weight.data!.tags.map( ( t : any ) => t.slug ) ).toEqual( [ 'alpha', 'bravo', 'charlie' ] );
 	});
 
-	describe('tag_remove_object', () => {
-		it('should successfully remove tag from object', async () => {
-			const existingTag = createTestTag();
-
-			app.db.select.mockReturnValue( mockSelectResponse( [ existingTag ] ) );
-			app.db.delete.mockReturnValue( mockDeleteResponse( 1 ) );
-
-			const params = {
-				tag_slug: 'test-tag',
-				id_object: 'obj123',
-				module: 'test-module',
-			};
-
-			const result = await tag_remove_object( app, params );
-
-			expect( result.success ).toBe( true );
-			expect( result.removed ).toBe( true );
-			expect( result.message ).toBe( 'Tag removed successfully' );
-		});
-
-		it('should handle case when tag was not assigned', async () => {
-			const existingTag = createTestTag();
-
-			app.db.select.mockReturnValue( mockSelectResponse( [ existingTag ] ) );
-			app.db.delete.mockReturnValue( mockDeleteResponse( 0 ) );
-
-			const params = {
-				tag_slug: 'test-tag',
-				id_object: 'obj123',
-				module: 'test-module',
-			};
-
-			const result = await tag_remove_object( app, params );
-
-			expect( result.success ).toBe( true );
-			expect( result.removed ).toBe( false );
-			expect( result.message ).toBe( 'Tag was not assigned to this object' );
-		});
-
-		it('should fail if tag not found', async () => {
-			app.db.select.mockReturnValue( mockSelectResponse( [] ) );
-
-			const params = {
-				tag_slug: 'non-existent-tag',
-				id_object: 'obj123',
-				module: 'test-module',
-			};
-
-			const result = await tag_remove_object( app, params );
-
-			expect( result.success ).toBe( false );
-			expect( result.error ).toBe( "Tag with slug 'non-existent-tag' not found" );
-		});
+	it('rejects invalid limit, offset, order_by and order_direction with 400', async () => {
+		expect( ( await tags_list( ctx, { limit: 0 } as any ) ).status ).toBe( 400 );
+		expect( ( await tags_list( ctx, { limit: 101 } as any ) ).status ).toBe( 400 );
+		expect( ( await tags_list( ctx, { offset: -1 } as any ) ).status ).toBe( 400 );
+		expect( ( await tags_list( ctx, { order_by: 'domain' } as any ) ).status ).toBe( 400 );
+		expect( ( await tags_list( ctx, { order_by: 'toString' } as any ) ).status ).toBe( 400 );
+		expect( ( await tags_list( ctx, { order_direction: 'up' } as any ) ).status ).toBe( 400 );
 	});
 
-	describe('tag_list_by_object', () => {
-		it('should return tags for an object', async () => {
-			const tagData = [
-				{
-					tagId: 1,
-					tagName: 'Tag 1',
-					tagSlug: 'tag-1',
-					category: 'test',
-					color: '#FF0000',
-					weight: 1.0,
-					relevanceScore: 0.8,
-					created: new Date(),
-					updated: new Date(),
-					updated_by: 'user123',
-					auto_tagged: false,
-				},
-				{
-					tagId: 2,
-					tagName: 'Tag 2',
-					tagSlug: 'tag-2',
-					category: 'test',
-					color: '#00FF00',
-					weight: 1.5,
-					relevanceScore: 0.6,
-					created: new Date(),
-					updated: new Date(),
-					updated_by: 'user123',
-					auto_tagged: true,
-				},
-			];
+	it('returns an empty page on an empty database', async () => {
+		const res = await tags_list( makeCtx( newDb() ), {} as any );
 
-			app.db.select.mockReturnValue( mockSelectResponse( tagData ) );
+		expect( res.data ).toEqual( { tags: [], total: 0 } );
+	});
+});
 
-			const params = {
-				id_object: 'obj123',
-				module: 'test-module',
-				active_only: true,
-			};
+describe('tags_search', () => {
+	it('searches name, slug and description, filters by category, paginates', async () => {
+		await addTag( ctx, 'JavaScript', { category: 'lang' } );
+		await addTag( ctx, 'Java', { category: 'lang' } );
+		await addTag( ctx, 'Frontend', { description: 'Uses javascript', category: 'area' } );
 
-			const result = await tag_list_by_object( app, params );
+		const hits = await tags_search( ctx, { query: 'java' } as any );
+		expect( hits.data!.tags.map( ( t : any ) => t.slug ) ).toEqual( [ 'frontend', 'java', 'javascript' ] );
 
-			expect( result.success ).toBe( true );
-			expect( result.tags ).toEqual( tagData );
-			expect( result.tags ).toHaveLength( 2 );
-		});
+		const in_cat = await tags_search( ctx, { query: 'java', category: 'lang', limit: 1, offset: 1 } as any );
+		expect( in_cat.data!.tags.map( ( t : any ) => t.slug ) ).toEqual( [ 'javascript' ] );
 
-		it('should handle empty result', async () => {
-			app.db.select.mockReturnValue( mockSelectResponse( [] ) );
+		expect( ( await tags_search( ctx, { query: 'cobol' } as any ) ).data!.tags ).toEqual( [] );
+		expect( ( await tags_search( ctx, { limit: 1000 } as any ) ).status ).toBe( 400 );
+	});
+});
 
-			const params = {
-				id_object: 'obj123',
-				module: 'test-module',
-			};
+describe('tags_relevance_update', () => {
+	it('updates the relevance of an assignment', async () => {
+		await addTag( ctx, 'Urgent' );
+		await tagObj( ctx, 'urgent', 'kanban', 'card.1' );
 
-			const result = await tag_list_by_object( app, params );
+		const res = await tags_relevance_update( ctx, { tag_slug: 'urgent', module: 'kanban', id_object: 'card.1', relevance: 0.4 } as any );
 
-			expect( result.success ).toBe( true );
-			expect( result.tags ).toEqual( [] );
-		});
+		expect( res.ok ).toBe( true );
+		expect( res.data!.updated.relevance_score ).toBe( 0.4 );
+		expect( res.data!.updated.updated_by ).toBe( 'user.a' );
 	});
 
-	describe('tag_search', () => {
-		it('should search tags by query', async () => {
-			const searchResults = [
-				createTestTag( { name: 'JavaScript', slug: 'javascript' } ),
-				createTestTag( { name: 'Java', slug: 'java' } ),
-			];
+	it('answers 404 for an unknown tag or assignment and 400 out of range', async () => {
+		await addTag( ctx, 'Urgent' );
 
-			app.db.select.mockReturnValue( mockSelectResponse( searchResults ) );
+		expect( ( await tags_relevance_update( ctx, { tag_slug: 'nope', module: 'kanban', id_object: 'c', relevance: 0.5 } as any ) ).status ).toBe( 404 );
+		const no_assignment = await tags_relevance_update( ctx, { tag_slug: 'urgent', module: 'kanban', id_object: 'c', relevance: 0.5 } as any );
+		expect( no_assignment.status ).toBe( 404 );
+		expect( no_assignment.error?.code ).toBe( 'TAG_ASSIGNMENT_NOT_FOUND' );
+		expect( ( await tags_relevance_update( ctx, { tag_slug: 'urgent', module: 'kanban', id_object: 'c', relevance: 1.5 } as any ) ).status ).toBe( 400 );
+		expect( ( await tags_relevance_update( ctx, { tag_slug: 'urgent', module: 'kanban', id_object: 'c' } as any ) ).status ).toBe( 400 );
+	});
+});
 
-			const params = {
-				query: 'java',
-				active_only: true,
-				limit: 10,
-				offset: 0,
-			};
+describe('tags_bulk_add / tags_bulk_del', () => {
+	beforeEach( async () => {
+		await addTag( ctx, 'A' );
+		await addTag( ctx, 'B' );
+		await addTag( ctx, 'C' );
+	} );
 
-			const result = await tag_search( app, params );
+	it('adds many tags, reporting the ones already assigned', async () => {
+		await tagObj( ctx, 'a', 'kanban', 'card.1' );
 
-			expect( result.success ).toBe( true );
-			expect( result.tags ).toEqual( searchResults );
-		});
+		const res = await tags_bulk_add( ctx, { tag_slugs: [ 'a', 'b', 'c' ], module: 'kanban', id_object: 'card.1', relevance: 0.5 } as any );
 
-		it('should search tags by category', async () => {
-			const categoryResults = [
-				createTestTag( { category: 'programming' } ),
-			];
-
-			app.db.select.mockReturnValue( mockSelectResponse( categoryResults ) );
-
-			const params = {
-				category: 'programming',
-			};
-
-			const result = await tag_search( app, params );
-
-			expect( result.success ).toBe( true );
-			expect( result.tags ).toEqual( categoryResults );
-		});
-
-		it('should handle empty search results', async () => {
-			app.db.select.mockReturnValue( mockSelectResponse( [] ) );
-
-			const params = {
-				query: 'nonexistent',
-			};
-
-			const result = await tag_search( app, params );
-
-			expect( result.success ).toBe( true );
-			expect( result.tags ).toEqual( [] );
-		});
+		expect( res.ok ).toBe( true );
+		expect( res.data!.tagged.map( ( t : any ) => t.tag_slug ).sort() ).toEqual( [ 'b', 'c' ] );
+		expect( res.data!.tagged[0].result.relevance_score ).toBe( 0.5 );
+		expect( res.data!.errors ).toEqual( [ { tag_slug: 'a', error: 'Already tagged' } ] );
+		expect( res.data!.summary ).toBe( '2 tags added, 1 errors' );
 	});
 
-	describe('tag_update_relevance', () => {
-		it('should successfully update relevance score', async () => {
-			const existingTag = createTestTag();
-			const updatedTaggable = createTestTaggable( { relevance_score: 0.9 } );
+	it('overwrite_existing replaces the tags of the object', async () => {
+		await tagObj( ctx, 'a', 'kanban', 'card.1' );
 
-			app.db.select.mockReturnValue( mockSelectResponse( [ existingTag ] ) );
-			app.db.update.mockReturnValue( mockUpdateResponse( updatedTaggable ) );
+		const res = await tags_bulk_add( ctx, { tag_slugs: [ 'b' ], module: 'kanban', id_object: 'card.1', overwrite_existing: true } as any );
+		expect( res.data!.errors ).toEqual( [] );
 
-			const params = {
-				tag_slug: 'test-tag',
-				id_object: 'obj123',
-				module: 'test-module',
-				relevance: 0.9,
-				updated_by: 'user123',
-			};
-
-			const result = await tag_update_relevance( app, params );
-
-			expect( result.success ).toBe( true );
-			expect( result.updated ).toEqual( updatedTaggable );
-		});
-
-		it('should fail if tag not found', async () => {
-			app.db.select.mockReturnValue( mockSelectResponse( [] ) );
-
-			const params = {
-				tag_slug: 'non-existent-tag',
-				id_object: 'obj123',
-				module: 'test-module',
-				relevance: 0.9,
-			};
-
-			const result = await tag_update_relevance( app, params );
-
-			expect( result.success ).toBe( false );
-			expect( result.error ).toBe( "Tag with slug 'non-existent-tag' not found" );
-		});
-
-		it('should fail if tag assignment not found', async () => {
-			const existingTag = createTestTag();
-
-			app.db.select.mockReturnValue( mockSelectResponse( [ existingTag ] ) );
-			app.db.update.mockReturnValue( {
-				set: vi.fn().mockReturnThis(),
-				where: vi.fn().mockReturnThis(),
-				returning: vi.fn().mockResolvedValue( [] ), // No rows updated
-			} );
-
-			const params = {
-				tag_slug: 'test-tag',
-				id_object: 'obj123',
-				module: 'test-module',
-				relevance: 0.9,
-			};
-
-			const result = await tag_update_relevance( app, params );
-
-			expect( result.success ).toBe( false );
-			expect( result.error ).toBe( 'Tag assignment not found for this object' );
-		});
-
-		it('should validate relevance range', async () => {
-			const params = {
-				tag_slug: 'test-tag',
-				id_object: 'obj123',
-				module: 'test-module',
-				relevance: 1.5, // Invalid: above 1.0
-			};
-
-			const result = await tag_update_relevance( app, params );
-
-			expect( result.success ).toBe( false );
-			expect( result.error ).toBe( 'Invalid parameters' );
-		});
+		const listed = await tags_obj_list( ctx, { module: 'kanban', id_object: 'card.1' } as any );
+		expect( listed.data!.tags.map( ( t : any ) => t.tagSlug ) ).toEqual( [ 'b' ] );
 	});
 
-	describe('tag_bulk_add', () => {
-		it('should successfully add multiple tags to an object', async () => {
-			const existingTags = [
-				createTestTag( { slug: 'tag1' } ),
-				createTestTag( { slug: 'tag2' } ),
-			];
+	it('bulk_add fails with 404 listing the missing slugs, 400 for an empty list', async () => {
+		const res = await tags_bulk_add( ctx, { tag_slugs: [ 'a', 'x', 'y' ], module: 'kanban', id_object: 'card.1' } as any );
 
-			app.db.select.mockReturnValue( mockSelectResponse( existingTags ) );
-			app.db.insert
-				.mockReturnValueOnce( mockInsertResponse( createTestTaggable( { tag_id: 1 } ) ) )
-				.mockReturnValueOnce( mockInsertResponse( createTestTaggable( { tag_id: 2 } ) ) );
-
-			const params = {
-				tag_slugs: [ 'tag1', 'tag2' ],
-				id_object: 'obj123',
-				module: 'test-module',
-				relevance: 0.8,
-			};
-
-			const result = await tag_bulk_add( app, params );
-
-			expect( result.success ).toBe( true );
-			expect( result.tagged ).toHaveLength( 2 );
-			expect( result.errors ).toHaveLength( 0 );
-		});
-
-		it('should fail if some tags not found', async () => {
-			const existingTags = [
-				createTestTag( { slug: 'tag1' } ),
-			];
-
-			app.db.select.mockReturnValue( mockSelectResponse( existingTags ) );
-
-			const params = {
-				tag_slugs: [ 'tag1', 'tag2', 'tag3' ], // tag2 and tag3 don't exist
-				id_object: 'obj123',
-				module: 'test-module',
-			};
-
-			const result = await tag_bulk_add( app, params );
-
-			expect( result.success ).toBe( false );
-			expect( result.error ).toContain( 'Tags not found: tag2, tag3' );
-		});
-
-		it('should handle mixed success and failure', async () => {
-			const existingTags = [
-				createTestTag( { slug: 'tag1' } ),
-				createTestTag( { slug: 'tag2' } ),
-			];
-
-			const duplicateError = new Error( 'Constraint failed' );
-			duplicateError.code = 'SQLITE_CONSTRAINT_UNIQUE';
-
-			app.db.select.mockReturnValue( mockSelectResponse( existingTags ) );
-			app.db.insert
-				.mockReturnValueOnce( mockInsertResponse( createTestTaggable( { tag_id: 1 } ) ) )
-				.mockReturnValueOnce( {
-					values: vi.fn().mockReturnThis(),
-					returning: vi.fn().mockRejectedValue( duplicateError ),
-				} );
-
-			const params = {
-				tag_slugs: [ 'tag1', 'tag2' ],
-				id_object: 'obj123',
-				module: 'test-module',
-			};
-
-			const result = await tag_bulk_add( app, params );
-
-			expect( result.success ).toBe( true );
-			expect( result.tagged ).toHaveLength( 1 );
-			expect( result.errors ).toHaveLength( 1 );
-			expect( result.errors[0].error ).toBe( 'Already tagged' );
-		});
+		expect( res.status ).toBe( 404 );
+		expect( res.message ).toContain( 'x, y' );
+		expect( ( await tags_bulk_add( ctx, { tag_slugs: [], module: 'kanban', id_object: 'card.1' } as any ) ).status ).toBe( 400 );
+		expect( ( await tags_bulk_add( ctx, { tag_slugs: 'a', module: 'kanban', id_object: 'card.1' } as any ) ).status ).toBe( 400 );
 	});
 
-	describe('tag_bulk_remove', () => {
-		it('should successfully remove multiple tags from an object', async () => {
-			const existingTags = [
-				createTestTag( { id: 1, slug: 'tag1' } ),
-				createTestTag( { id: 2, slug: 'tag2' } ),
-			];
+	it('handles a long list of slugs (chunked queries)', async () => {
+		const slugs : string[] = [];
+		for ( let i = 0; i < 120; i++ ) {
+			await addTag( ctx, `Tag ${i}` );
+			slugs.push( `tag-${i}` );
+		}
 
-			app.db.select.mockReturnValue( mockSelectResponse( existingTags ) );
-			app.db.delete.mockReturnValue( mockDeleteResponse( 2 ) );
+		const res = await tags_bulk_add( ctx, { tag_slugs: slugs, module: 'kanban', id_object: 'card.1' } as any );
 
-			const params = {
-				tag_slugs: [ 'tag1', 'tag2' ],
-				id_object: 'obj123',
-				module: 'test-module',
-			};
-
-			const result = await tag_bulk_remove( app, params );
-
-			expect( result.success ).toBe( true );
-			expect( result.removed_count ).toBe( 2 );
-		});
-
-		it('should fail if no valid tags found', async () => {
-			app.db.select.mockReturnValue( mockSelectResponse( [] ) );
-
-			const params = {
-				tag_slugs: [ 'tag1', 'tag2' ],
-				id_object: 'obj123',
-				module: 'test-module',
-			};
-
-			const result = await tag_bulk_remove( app, params );
-
-			expect( result.success ).toBe( false );
-			expect( result.error ).toBe( 'No valid tags found' );
-		});
+		expect( res.data!.tagged ).toHaveLength( 120 );
 	});
 
-	describe('tag_merge', () => {
-		it('should successfully merge tags', async () => {
-			const sourceTag = createTestTag( { id: 1, slug: 'source-tag' } );
-			const targetTag = createTestTag( { id: 2, slug: 'target-tag' } );
-			const assignments = [
-				createTestTaggable( { id: 1, tag_id: 1 } ),
-				createTestTaggable( { id: 2, tag_id: 1 } ),
-			];
+	it('bulk_del removes only the listed tags', async () => {
+		await tags_bulk_add( ctx, { tag_slugs: [ 'a', 'b', 'c' ], module: 'kanban', id_object: 'card.1' } as any );
 
-			app.db.select
-				.mockReturnValueOnce( mockSelectResponse( [ sourceTag ] ) )
-				.mockReturnValueOnce( mockSelectResponse( [ targetTag ] ) )
-				.mockReturnValueOnce( mockSelectResponse( assignments ) );
+		const res = await tags_bulk_del( ctx, { tag_slugs: [ 'a', 'b', 'unknown' ], module: 'kanban', id_object: 'card.1' } as any );
 
-			app.db.update
-				.mockReturnValue( {
-					set: vi.fn().mockReturnThis(),
-					where: vi.fn().mockReturnThis(),
-					then: vi.fn().mockResolvedValue( undefined ),
-				} );
-
-			const params = {
-				source_tag_slug: 'source-tag',
-				target_tag_slug: 'target-tag',
-				updated_by: 'user123',
-			};
-
-			const result = await tag_merge( app, params );
-
-			expect( result.success ).toBe( true );
-			expect( result.merged_count ).toBe( 2 );
-			expect( result.skipped_count ).toBe( 0 );
-		});
-
-		it('should fail if source and target are the same', async () => {
-			const params = {
-				source_tag_slug: 'same-tag',
-				target_tag_slug: 'same-tag',
-			};
-
-			const result = await tag_merge( app, params );
-
-			expect( result.success ).toBe( false );
-			expect( result.error ).toBe( 'Source and target tags cannot be the same' );
-		});
-
-		it('should fail if source tag not found', async () => {
-			app.db.select
-				.mockReturnValueOnce( mockSelectResponse( [] ) ); // Source tag not found
-
-			const params = {
-				source_tag_slug: 'non-existent-source',
-				target_tag_slug: 'target-tag',
-			};
-
-			const result = await tag_merge( app, params );
-
-			expect( result.success ).toBe( false );
-			expect( result.error ).toBe( "Source tag 'non-existent-source' not found" );
-		});
-
-		it('should fail if target tag not found', async () => {
-			const sourceTag = createTestTag();
-
-			app.db.select
-				.mockReturnValueOnce( mockSelectResponse( [ sourceTag ] ) )
-				.mockReturnValueOnce( mockSelectResponse( [] ) ); // Target tag not found
-
-			const params = {
-				source_tag_slug: 'source-tag',
-				target_tag_slug: 'non-existent-target',
-			};
-
-			const result = await tag_merge( app, params );
-
-			expect( result.success ).toBe( false );
-			expect( result.error ).toBe( "Target tag 'non-existent-target' not found" );
-		});
+		expect( res.data ).toEqual( { removed_count: 2, message: 'Removed 2 tags from kanban:card.1' } );
+		const listed = await tags_obj_list( ctx, { module: 'kanban', id_object: 'card.1' } as any );
+		expect( listed.data!.tags.map( ( t : any ) => t.tagSlug ) ).toEqual( [ 'c' ] );
 	});
 
-	describe('error handling', () => {
-		it('should handle database errors gracefully', async () => {
-			app.db.select.mockReturnValue( {
-				from: vi.fn().mockReturnThis(),
-				where: vi.fn().mockReturnThis(),
-				limit: vi.fn().mockReturnThis(),
-				then: vi.fn().mockRejectedValue( new Error( 'Database connection failed' ) ),
-			} );
+	it('bulk_del answers 404 when no slug is known', async () => {
+		const res = await tags_bulk_del( ctx, { tag_slugs: [ 'x' ], module: 'kanban', id_object: 'card.1' } as any );
 
-			const result = await tag_search( app, { query: 'test' } );
+		expect( res.status ).toBe( 404 );
+		expect( res.error?.code ).toBe( 'NO_VALID_TAGS' );
+	});
+});
 
-			expect( result.success ).toBe( false );
-			expect( result.error ).toBe( 'Database error' );
-		});
+describe('tags_find_by_tags', () => {
+	beforeEach( async () => {
+		await addTag( ctx, 'React', { weight: 2 } );
+		await addTag( ctx, 'Vue' );
+		await addTag( ctx, 'Old' );
+		await tagObj( ctx, 'react', 'projects', 'p1' );
+		await tagObj( ctx, 'vue', 'projects', 'p1' );
+		await tagObj( ctx, 'react', 'projects', 'p2', { relevance: 0.5 } );
+		await tagObj( ctx, 'vue', 'projects', 'p3', { relevance: 0.1 } );
+		await tagObj( ctx, 'react', 'blog', 'b1' );
+		await tagObj( ctx, 'old', 'projects', 'p4' );
+		await db.update( tags ).set( { is_active: false } ).where( eq( tags.slug, 'old' ) ).run();
+	} );
+
+	it('match any: scores by relevance * weight, sorted by score', async () => {
+		const res = await tags_find_by_tags( ctx, { tag_slugs: [ 'react', 'vue' ], target_module: 'projects', min_affinity_score: 0 } as any );
+
+		expect( res.ok ).toBe( true );
+		const objs = res.data!.objects;
+		expect( objs.map( ( o : any ) => o.id_object ) ).toEqual( [ 'p1', 'p2', 'p3' ] );
+		expect( objs[0].affinityScore ).toBe( 3 );
+		expect( objs[0].matchingTags ).toBe( 2 );
+		expect( objs[1].affinityScore ).toBe( 1 );
+		expect( objs[0].module ).toBe( 'projects' );
+	});
+
+	it('match all requires every tag', async () => {
+		const res = await tags_find_by_tags( ctx, { tag_slugs: [ 'react', 'vue' ], target_module: 'projects', match_type: 'all' } as any );
+
+		expect( res.data!.objects.map( ( o : any ) => o.id_object ) ).toEqual( [ 'p1' ] );
+	});
+
+	it('filters by min affinity score and excluded objects', async () => {
+		const min = await tags_find_by_tags( ctx, { tag_slugs: [ 'react', 'vue' ], target_module: 'projects', min_affinity_score: 0.5 } as any );
+		expect( min.data!.objects.map( ( o : any ) => o.id_object ) ).toEqual( [ 'p1', 'p2' ] );
+
+		const excl = await tags_find_by_tags( ctx, { tag_slugs: [ 'react', 'vue' ], target_module: 'projects', exclude_objects: [ 'p1', "p2' OR 1=1 --" ] } as any );
+		// p3 scores exactly the default min score (0.1); the injection-like id is just an id
+		expect( excl.data!.objects.map( ( o : any ) => o.id_object ) ).toEqual( [ 'p2', 'p3' ] );
+	});
+
+	it('ignores inactive tags unless active_tags_only is false', async () => {
+		const active = await tags_find_by_tags( ctx, { tag_slugs: [ 'old' ], target_module: 'projects' } as any );
+		const all = await tags_find_by_tags( ctx, { tag_slugs: [ 'old' ], target_module: 'projects', active_tags_only: false } as any );
+
+		expect( active.status ).toBe( 404 );
+		expect( all.data!.objects.map( ( o : any ) => o.id_object ) ).toEqual( [ 'p4' ] );
+	});
+
+	it('validates match_type, limit and the slug list', async () => {
+		expect( ( await tags_find_by_tags( ctx, { tag_slugs: [ 'react' ], target_module: 'projects', match_type: 'some' } as any ) ).status ).toBe( 400 );
+		expect( ( await tags_find_by_tags( ctx, { tag_slugs: [ 'react' ], target_module: 'projects', limit: 0 } as any ) ).status ).toBe( 400 );
+		expect( ( await tags_find_by_tags( ctx, { tag_slugs: [], target_module: 'projects' } as any ) ).status ).toBe( 400 );
+	});
+});
+
+describe('tags_find_by_affinity', () => {
+	beforeEach( async () => {
+		await addTag( ctx, 'React', { weight: 2 } );
+		await addTag( ctx, 'Vue' );
+		await addTag( ctx, 'Go' );
+		// source object
+		await tagObj( ctx, 'react', 'projects', 'src', { relevance: 0.5 } );
+		await tagObj( ctx, 'vue', 'projects', 'src' );
+		// candidates
+		await tagObj( ctx, 'react', 'projects', 'p1' );
+		await tagObj( ctx, 'vue', 'projects', 'p1' );
+		await tagObj( ctx, 'vue', 'projects', 'p2', { relevance: 0.2 } );
+		await tagObj( ctx, 'go', 'projects', 'p3' );
+		await tagObj( ctx, 'react', 'articles', 'a1' );
+	} );
+
+	it('scores objects sharing tags with the source and never returns the source itself', async () => {
+		const res = await tags_find_by_affinity( ctx, { source_id_object: 'src', source_module: 'projects', target_module: 'projects', min_affinity_score: 0 } as any );
+
+		expect( res.ok ).toBe( true );
+		const objs = res.data!.objects;
+		expect( objs.map( ( o : any ) => o.id_object ) ).toEqual( [ 'p1', 'p2' ] );
+		// p1: 0.5 * 1 * 2 (react) + 1 * 1 * 1 (vue)
+		expect( objs[0].affinityScore ).toBe( 2 );
+		expect( objs[0].matchingTags ).toBe( 2 );
+		expect( objs[1].affinityScore ).toBeCloseTo( 0.2 );
+	});
+
+	it('applies the min score (default 0.3), excluded objects and a target module', async () => {
+		const def = await tags_find_by_affinity( ctx, { source_id_object: 'src', source_module: 'projects', target_module: 'projects' } as any );
+		expect( def.data!.objects.map( ( o : any ) => o.id_object ) ).toEqual( [ 'p1' ] );
+
+		const excl = await tags_find_by_affinity(
+			ctx,
+			{ source_id_object: 'src', source_module: 'projects', target_module: 'projects', min_affinity_score: 0, exclude_objects: [ 'p1' ] } as any,
+		);
+		expect( excl.data!.objects.map( ( o : any ) => o.id_object ) ).toEqual( [ 'p2' ] );
+
+		const other = await tags_find_by_affinity( ctx, { source_id_object: 'src', source_module: 'projects', target_module: 'articles' } as any );
+		expect( other.data!.objects.map( ( o : any ) => o.id_object ) ).toEqual( [ 'a1' ] );
+	});
+
+	it('validates limit', async () => {
+		expect( ( await tags_find_by_affinity( ctx, { source_id_object: 'src', source_module: 'projects', target_module: 'projects', limit: 500 } as any ) ).status ).toBe( 400 );
+	});
+});
+
+describe('tags_stats', () => {
+	beforeEach( async () => {
+		await addTag( ctx, 'Hot', { category: 'temp' } );
+		await addTag( ctx, 'Cold', { category: 'temp' } );
+		await addTag( ctx, 'Unused', { category: 'other' } );
+		await tagObj( ctx, 'hot', 'kanban', 'c1', { relevance: 0.5 } );
+		await tagObj( ctx, 'hot', 'kanban', 'c2', { auto_tagged: true } );
+		await tagObj( ctx, 'hot', 'blog', 'b1' );
+		await tagObj( ctx, 'cold', 'kanban', 'c1' );
+	} );
+
+	it('reports usage, relevance, module breakdown and auto/manual counts', async () => {
+		const res = await tags_stats( ctx, {} as any );
+
+		expect( res.ok ).toBe( true );
+		const stats = res.data!.stats;
+		expect( stats.map( ( s : any ) => s.tagSlug ) ).toEqual( [ 'hot', 'cold', 'unused' ] );
+
+		const hot = stats[0];
+		expect( hot.totalUsage ).toBe( 3 );
+		expect( Number( hot.avgRelevance ) ).toBeCloseTo( 2.5 / 3 );
+		expect( hot.moduleBreakdown ).toBe( 'blog:1,kanban:2' );
+		expect( hot.autoTaggedCount ).toBe( 1 );
+		expect( hot.manualTaggedCount ).toBe( 2 );
+		expect( hot.lastUsed ).toBeTruthy();
+
+		const unused = stats[2];
+		expect( unused.totalUsage ).toBe( 0 );
+		expect( unused.moduleBreakdown ).toBe( '' );
+		expect( unused.manualTaggedCount ).toBe( 0 );
+		expect( unused.lastUsed ).toBeNull();
+	});
+
+	it('filters by tag, category and module', async () => {
+		const one = await tags_stats( ctx, { tag_slug: 'cold' } as any );
+		expect( one.data!.stats.map( ( s : any ) => s.tagSlug ) ).toEqual( [ 'cold' ] );
+
+		const cat = await tags_stats( ctx, { category: 'other' } as any );
+		expect( cat.data!.stats.map( ( s : any ) => s.tagSlug ) ).toEqual( [ 'unused' ] );
+
+		const mod = await tags_stats( ctx, { module: 'blog' } as any );
+		expect( mod.data!.stats[0].tagSlug ).toBe( 'hot' );
+		expect( mod.data!.stats[0].totalUsage ).toBe( 1 );
+		expect( mod.data!.stats[0].moduleBreakdown ).toBe( 'blog:1' );
+	});
+
+	it('hides inactive tags unless include_inactive is true', async () => {
+		await db.update( tags ).set( { is_active: false } ).where( eq( tags.slug, 'unused' ) ).run();
+
+		expect( ( await tags_stats( ctx, {} as any ) ).data!.stats ).toHaveLength( 2 );
+		expect( ( await tags_stats( ctx, { include_inactive: true } as any ) ).data!.stats ).toHaveLength( 3 );
+	});
+});
+
+describe('tags_list_by_module', () => {
+	beforeEach( async () => {
+		await addTag( ctx, 'A' );
+		await addTag( ctx, 'B' );
+		await addTag( ctx, 'C' );
+		await tags_bulk_add( ctx, { tag_slugs: [ 'a', 'b', 'c' ], module: 'kanban', id_object: 'c1' } as any );
+		await tags_bulk_add( ctx, { tag_slugs: [ 'a' ], module: 'kanban', id_object: 'c2' } as any );
+		await tags_bulk_add( ctx, { tag_slugs: [ 'b', 'c' ], module: 'kanban', id_object: 'c3' } as any );
+		await tags_bulk_add( ctx, { tag_slugs: [ 'a' ], module: 'blog', id_object: 'b1' } as any );
+	} );
+
+	it('lists the objects of a module with their tags, most tagged first', async () => {
+		const res = await tags_list_by_module( ctx, { module: 'kanban' } as any );
+
+		const objs = res.data!.objects;
+		expect( objs.map( ( o : any ) => [ o.id_object, o.tagCount ] ) ).toEqual( [ [ 'c1', 3 ], [ 'c3', 2 ], [ 'c2', 1 ] ] );
+		expect( objs[0].tagSlugs.split( ',' ).sort() ).toEqual( [ 'a', 'b', 'c' ] );
+		expect( objs[0].tagList.split( ',' ).sort() ).toEqual( [ 'A', 'B', 'C' ] );
+	});
+
+	it('filters by slugs and tag counts, paginates', async () => {
+		const by_slug = await tags_list_by_module( ctx, { module: 'kanban', tag_slugs: [ 'a' ] } as any );
+		expect( by_slug.data!.objects.map( ( o : any ) => o.id_object ) ).toEqual( [ 'c1', 'c2' ] );
+
+		const counts = await tags_list_by_module( ctx, { module: 'kanban', min_tag_count: 2, max_tag_count: 2 } as any );
+		expect( counts.data!.objects.map( ( o : any ) => o.id_object ) ).toEqual( [ 'c3' ] );
+
+		const page = await tags_list_by_module( ctx, { module: 'kanban', limit: 1, offset: 1 } as any );
+		expect( page.data!.objects.map( ( o : any ) => o.id_object ) ).toEqual( [ 'c3' ] );
+
+		expect( ( await tags_list_by_module( ctx, { module: 'kanban', limit: 5000 } as any ) ).status ).toBe( 400 );
+	});
+});
+
+describe('tags_merge', () => {
+	it('moves the assignments to the target, drops duplicates and deactivates the source', async () => {
+		await addTag( ctx, 'JS' );
+		await addTag( ctx, 'JavaScript' );
+		await tagObj( ctx, 'js', 'projects', 'p1' );
+		await tagObj( ctx, 'js', 'projects', 'p2' );
+		await tagObj( ctx, 'javascript', 'projects', 'p2' );
+
+		const res = await tags_merge( ctx, { source_tag_slug: 'js', target_tag_slug: 'javascript' } as any );
+
+		expect( res.data ).toEqual( {
+			merged_count: 1,
+			skipped_count: 1,
+			message: 'Merged 1 assignments, skipped 1 duplicates. Source tag deactivated.',
+		} );
+
+		const source = await db.select().from( tags ).where( eq( tags.slug, 'js' ) ).get();
+		expect( source!.is_active ).toBe( false );
+		expect( source!.updated_by ).toBe( 'user.a' );
+
+		const rows = await db.select().from( taggables ).all();
+		expect( rows ).toHaveLength( 2 );
+		expect( new Set( rows.map( ( r ) => r.tag_id ) ) ).toEqual( new Set( [ ( await db.select().from( tags ).where( eq( tags.slug, 'javascript' ) ).get() )!.id ] ) );
+	});
+
+	it('rejects same source and target with 400, unknown tags with 404', async () => {
+		await addTag( ctx, 'JS' );
+
+		expect( ( await tags_merge( ctx, { source_tag_slug: 'js', target_tag_slug: 'js' } as any ) ).status ).toBe( 400 );
+		expect( ( await tags_merge( ctx, { source_tag_slug: 'nope', target_tag_slug: 'js' } as any ) ).error?.code ).toBe( 'SOURCE_TAG_NOT_FOUND' );
+		expect( ( await tags_merge( ctx, { source_tag_slug: 'js', target_tag_slug: 'nope' } as any ) ).error?.code ).toBe( 'TARGET_TAG_NOT_FOUND' );
+		expect( ( await tags_merge( ctx, { source_tag_slug: 'js' } as any ) ).status ).toBe( 400 );
 	});
 });

@@ -1,15 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
-import type { LiWEApp, LiWECtx, LiWEUser } from '@backend/liwe3';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import type { LiWEApp, LiWEUser } from '@backend/liwe3';
 import { module_init } from '../src/index';
-import { createSqliteDb } from './sqlite-db';
-
-const DDL = readFileSync( join( __dirname, '..', 'sql', 'tags.sql' ), 'utf8' );
+import { USER_A, makeCtx, newDb } from './helpers';
 
 /** A plain logged user: no tags.* permission, no system.admin */
-const PLAIN_USER = { id: 'user.plain', domain: 'dom-a', perms: [ 'user' ] } as unknown as LiWEUser;
+const PLAIN_USER = USER_A;
 
 /**
  * Mounts the real tags routes (module_init) on a Hono app whose request ctx resolves the given user.
@@ -18,10 +14,10 @@ const PLAIN_USER = { id: 'user.plain', domain: 'dom-a', perms: [ 'user' ] } as u
  * @returns The Hono app
  */
 const appFor = async ( user : LiWEUser | null ) : Promise<Hono> => {
-	const db = createSqliteDb( DDL );
 	const hono = new Hono();
-	const app = { hono, db, env: {} } as unknown as LiWEApp;
-	const ctx : LiWECtx = { app, c: null, sessionId: user ? 'sess' : null, session: async () => null, user: async () => user };
+	const ctx = makeCtx( newDb(), user );
+	const app = { hono, db: ctx.app.db, env: {} } as unknown as LiWEApp;
+	ctx.app = app;
 
 	hono.use( '/api/*', async ( c, next ) => {
 		c.set( 'ctx' as never, ctx as never );

@@ -1,0 +1,168 @@
+{
+	"actions": [
+		{
+			"title": "Anonymous callers cannot list or create tags",
+			"method": "GET",
+			"url": "/api/tags/list",
+			"auth": false,
+			"status_code": 401
+		},
+		{
+			"method": "POST",
+			"url": "/api/tags/tag/add",
+			"auth": false,
+			"body": { "name": "Nope" },
+			"status_code": 401
+		},
+		{
+			"title": "Save the current number of tags",
+			"method": "GET",
+			"url": "/api/tags/list",
+			"body": { "active_only": "false", "limit": 100 },
+			"fields": [["data.total", "init_tags"]]
+		},
+		{
+			"title": "Create a tag with a generated slug",
+			"method": "POST",
+			"url": "/api/tags/tag/add",
+			"body": { "name": "RT Urgent", "color": "#FF0000", "category": "rt", "weight": 2 },
+			"tests": [
+				{ "field": "ok", "value": true },
+				{ "field": "data.tag.slug", "value": "rt-urgent" },
+				{ "field": "data.tag.color", "value": "#FF0000" },
+				{ "field": "data.tag.weight", "value": 2 },
+				{ "field": "data.tag.is_active", "value": true }
+			],
+			"fields": [["data.tag.id", "tag_urgent_id"]]
+		},
+		{
+			"title": "Create a second tag with an explicit slug",
+			"method": "POST",
+			"url": "/api/tags/tag/add",
+			"body": { "name": "RT Later", "slug": "rt-later", "category": "rt" },
+			"tests": [
+				{ "field": "ok", "value": true },
+				{ "field": "data.tag.weight", "value": 1 }
+			]
+		},
+		{
+			"title": "A duplicate slug is rejected",
+			"method": "POST",
+			"url": "/api/tags/tag/add",
+			"body": { "name": "Another", "slug": "rt-urgent" },
+			"status_code": 409
+		},
+		{
+			"title": "An invalid color is rejected",
+			"method": "POST",
+			"url": "/api/tags/tag/add",
+			"body": { "name": "Bad color", "color": "red" },
+			"status_code": 400
+		},
+		{
+			"title": "The list grows by two",
+			"method": "GET",
+			"url": "/api/tags/list",
+			"body": { "active_only": "false", "limit": 100 },
+			"tests": [
+				{ "field": "data.total", "value": "${init_tags + 2}" }
+			]
+		},
+		{
+			"title": "List the rt category sorted by weight",
+			"method": "GET",
+			"url": "/api/tags/list",
+			"body": { "category": "rt", "order_by": "weight", "order_direction": "desc" },
+			"tests": [
+				{ "field": "data.total", "value": 2 },
+				{ "field": "data.tags[0].slug", "value": "rt-urgent" }
+			]
+		},
+		{
+			"title": "An invalid order_by is rejected",
+			"method": "GET",
+			"url": "/api/tags/list",
+			"body": { "order_by": "domain" },
+			"status_code": 400
+		},
+		{
+			"title": "Tag an object",
+			"method": "POST",
+			"url": "/api/tags/obj/add",
+			"body": { "tag_slug": "rt-urgent", "module": "rt", "id_object": "obj.1", "relevance": 0.8 },
+			"tests": [
+				{ "field": "ok", "value": true },
+				{ "field": "data.taggable.tag_id", "value": "%(tag_urgent_id)s" },
+				{ "field": "data.taggable.relevance_score", "value": 0.8 }
+			]
+		},
+		{
+			"method": "POST",
+			"url": "/api/tags/obj/add",
+			"body": { "tag_slug": "rt-later", "module": "rt", "id_object": "obj.1", "relevance": 0.3 },
+			"tests": [{ "field": "ok", "value": true }]
+		},
+		{
+			"title": "Tagging twice is rejected",
+			"method": "POST",
+			"url": "/api/tags/obj/add",
+			"body": { "tag_slug": "rt-urgent", "module": "rt", "id_object": "obj.1" },
+			"status_code": 409
+		},
+		{
+			"title": "Tagging with an unknown tag is rejected",
+			"method": "POST",
+			"url": "/api/tags/obj/add",
+			"body": { "tag_slug": "rt-missing", "module": "rt", "id_object": "obj.1" },
+			"status_code": 404
+		},
+		{
+			"title": "List the tags of the object, highest relevance first",
+			"method": "GET",
+			"url": "/api/tags/obj/list",
+			"body": { "module": "rt", "id_object": "obj.1" },
+			"tests": [
+				{ "field": "#data.tags", "value": 2 },
+				{ "field": "data.tags[0].tagSlug", "value": "rt-urgent" },
+				{ "field": "data.tags[1].tagSlug", "value": "rt-later" }
+			]
+		},
+		{
+			"title": "Update the relevance of an assignment",
+			"method": "PATCH",
+			"url": "/api/tags/relevance/update",
+			"body": { "tag_slug": "rt-later", "module": "rt", "id_object": "obj.1", "relevance": 0.9 },
+			"tests": [
+				{ "field": "ok", "value": true },
+				{ "field": "data.updated.relevance_score", "value": 0.9 }
+			]
+		},
+		{
+			"title": "Untag the object",
+			"method": "DELETE",
+			"url": "/api/tags/obj/del",
+			"body": { "tag_slug": "rt-urgent", "module": "rt", "id_object": "obj.1" },
+			"tests": [
+				{ "field": "data.removed", "value": true }
+			]
+		},
+		{
+			"title": "Untagging again reports nothing removed",
+			"method": "DELETE",
+			"url": "/api/tags/obj/del",
+			"body": { "tag_slug": "rt-urgent", "module": "rt", "id_object": "obj.1" },
+			"tests": [
+				{ "field": "data.removed", "value": false }
+			]
+		},
+		{
+			"method": "GET",
+			"url": "/api/tags/obj/list",
+			"body": { "module": "rt", "id_object": "obj.1" },
+			"tests": [
+				{ "field": "#data.tags", "value": 1 },
+				{ "field": "data.tags[0].tagSlug", "value": "rt-later" }
+			]
+		}
+	]
+}

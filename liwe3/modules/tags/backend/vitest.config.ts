@@ -11,15 +11,7 @@ export default defineConfig( {
 	test: {
 		environment: 'node',
 		globals: true,
-		include: [
-			'tests/validation.test.ts',
-			'tests/methods-simple.test.ts',
-			'tests/comprehensive.test.ts',
-			'tests/tag-list.test.ts',
-			'tests/call-events.test.ts',
-			'tests/route-gates.test.ts',
-		],
-		exclude: [ 'tests/methods.test.ts', 'tests/integration.test.ts', 'tests/edge-cases.test.ts' ],
+		include: [ 'tests/**/*.test.ts' ],
 		coverage: {
 			reporter: [ 'text', 'json', 'html' ],
 			include: [ 'src/**/*.ts' ],

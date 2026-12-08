@@ -4,7 +4,7 @@
 
 Read this file when you are:
 
-- **Implementing business logic** in `@backend/modules/*/src/methods/*.ts` files
+- **Implementing business logic** in `@backend-modules/*/src/methods/*.ts` files
 - **Writing code inside f2c blocks** (between `/*=== f2c_start ===*/` and `/*=== f2c_end ===*/`)
 - **Creating endpoint handlers** for CRUD operations (Create, Read, Update, Delete)
 - **Adding authentication or domain filtering** to endpoints (for the permission _gate_, and the full access-control model, read `PERMISSIONS.md`)
@@ -53,8 +53,8 @@ f2c blocks are **protected code zones** where you write your implementation. Eve
 
 ```typescript
 /*=== f2c_start method_name_headers ===*/
-import { liwe_event_emit, mkid } from '@backend/liwe3/core';
-// import { can_act_on, capabilities } from '@backend/liwe3/core'; // only for case B / C, see PERMISSIONS.md
+import { liwe_event_emit, mkid } from '@backend/liwe3';
+// import { can_act_on, capabilities } from '@backend/liwe3'; // only for case B / C, see PERMISSIONS.md
 import { table_name } from '../schema';
 import { EVENT_NAME } from '../events';
 import { TypeName } from '../types';
@@ -63,7 +63,7 @@ import { TypeName } from '../types';
 
 **What goes here:**
 
-- Core library imports (`@backend/liwe3/core`)
+- Core library imports (`@backend/liwe3`)
 - Schema imports (`../schema`)
 - Event constants (`../events`)
 - Permission constants (`../perms`)
@@ -283,7 +283,7 @@ Check the method's JSDoc `@events` field. If an event constant is listed, you **
 
 ```typescript
 /*=== f2c_start method_name_headers ===*/
-import { liwe_event_emit } from '@backend/liwe3/core';
+import { liwe_event_emit } from '@backend/liwe3';
 import { MODULE_EVENT_ACTION } from '../events';
 /*=== f2c_end method_name_headers ===*/
 
@@ -324,7 +324,7 @@ Examples:
 ### Create (INSERT)
 
 ```typescript
-import { mkid } from '@backend/liwe3/core';
+import { mkid } from '@backend/liwe3';
 
 const newRecord = {
 	id: mkid( 'prefix' ), // e.g., 'user', 'comm', 'cred'
@@ -445,7 +445,7 @@ So inside the method you only add a check when the decision **depends on the row
 
 ```typescript
 /*=== f2c_start method_name_headers ===*/
-import { ERR_PERMISSION_DENIED, can_act_on } from '@backend/liwe3/core';
+import { ERR_PERMISSION_DENIED, can_act_on } from '@backend/liwe3';
 import { MODULE_PERM_ACTION } from '../perms';
 /*=== f2c_end method_name_headers ===*/
 
@@ -465,7 +465,7 @@ The route gate for such an endpoint is `logged` in the JSON.
 ### Case C - the permission widens the scope
 
 ```typescript
-import { capabilities } from '@backend/liwe3/core';
+import { capabilities } from '@backend/liwe3';
 
 let query = ctx.app.db.select().from( users );
 const cap = await capabilities( ctx, { seeAllDomains: [ 'system.admin' ] } );
@@ -552,7 +552,7 @@ if ( !user ) return responseError( 'Unauthorized', 401 );
 ❌ **Wrong:**
 
 ```typescript
-import { mkid } from '@backend/liwe3/core'; // At top of file
+import { mkid } from '@backend/liwe3'; // At top of file
 
 /*=== f2c_start method_name_headers ===*/
 /*=== f2c_end method_name_headers ===*/
@@ -562,7 +562,7 @@ import { mkid } from '@backend/liwe3/core'; // At top of file
 
 ```typescript
 /*=== f2c_start method_name_headers ===*/
-import { mkid } from '@backend/liwe3/core';
+import { mkid } from '@backend/liwe3';
 /*=== f2c_end method_name_headers ===*/
 ```
 
@@ -573,14 +573,14 @@ import { mkid } from '@backend/liwe3/core';
 ❌ **Wrong:**
 
 ```typescript
-import { user_users } from '@backend/modules/user/schema';
+import { user_users } from '@backend-modules/user/schema';
 const users = await ctx.app.db.select().from( user_users );
 ```
 
 ✅ **Correct:**
 
 ```typescript
-import { liwe_event_call } from '@backend/liwe3/core';
+import { liwe_event_call } from '@backend/liwe3';
 const result = await liwe_event_call( ctx, 'user', 'list', {} );
 ```
 
@@ -602,7 +602,7 @@ if ( !( await has_perms( ctx, [ CREDENTIALS_PERM_CREATE ] ) ) ) {
 ✅ **Correct** - trust the gate for case A; check in-method only when the rule needs the data:
 
 ```typescript
-import { ERR_PERMISSION_DENIED, can_act_on } from '@backend/liwe3/core';
+import { ERR_PERMISSION_DENIED, can_act_on } from '@backend/liwe3';
 
 // case B: caller may edit their own credential, or needs the permission for others'
 if ( !await can_act_on( ctx, [ CREDENTIALS_PERM_CREATE ], row.id_owner ) ) {
@@ -776,7 +776,7 @@ float(value: any): number
 
 ### Example 1: Create with Events and Inter-module Call
 
-**File:** `@backend/modules/comment/src/methods/comment-add.ts`
+**File:** `@backend-modules/comment/src/methods/comment-add.ts`
 
 ```typescript
 /*=== f2c_start comment_add ===*/
@@ -850,7 +850,7 @@ return responseSuccess( ci );
 
 ### Example 2: CRUD with SysParams Override
 
-**File:** `@backend/modules/user/src/methods/user-add.ts`
+**File:** `@backend-modules/user/src/methods/user-add.ts`
 
 ```typescript
 /*=== f2c_start user_add ===*/
@@ -919,11 +919,11 @@ try {
 
 ### Example 3: Complete CRUD with Specific Permissions and Events
 
-**File:** `@backend/modules/credentials/src/methods/credentials-add.ts`
+**File:** `@backend-modules/credentials/src/methods/credentials-add.ts`
 
 ```typescript
 /*=== f2c_start credentials_add_headers ===*/
-import { encryptData, liwe_event_emit, mkid } from '@backend/liwe3/core';
+import { encryptData, liwe_event_emit, mkid } from '@backend/liwe3';
 import { credentials_items } from '../schema';
 import { CREDENTIALS_EVENT_CREATE } from '../events';
 /*=== f2c_end credentials_add_headers ===*/
@@ -1080,5 +1080,5 @@ All files live in `work/agents/`.
 | `MODULE_CREATION.md`       | Module structure, file organization, the f2c / regeneration workflow                                                        |
 | `MODULE_JSON_REFERENCE.md` | JSON schema: endpoints, types, fields, the `permissions` block, events                                                      |
 | `PERMISSIONS.md`           | Access control end to end: route gates, `has_perms` / `capabilities` / `can_act_on`, the JSON-to-gate pipeline, audit tests |
-| `LIWE3-BACKEND.md`         | `@backend/liwe3/core` API reference (signatures, return types, behavior)                                                    |
+| `LIWE3-BACKEND.md`         | `@backend/liwe3` API reference (signatures, return types, behavior)                                                         |
 | `TESTING_RESTEST.md`       | ResTest JSON testing format                                                                                                 |

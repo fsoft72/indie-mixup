@@ -1405,6 +1405,8 @@ Then run tests via `rt.sh`:
 
 `rt.sh` wraps the `restest` CLI (from the pyenv environment), automatically passing `--env-cf ./app/backend/.dev.vars`, and logs to `/ramdisk/restest.log`.
 
+`./scripts/rt.sh --stage FILE.json` runs the same tests against the remote stage worker. It reads `app/backend/.dev.vars.stage` (git ignored, create it by hand) with `SYSTEM_ADMIN_USERNAME`, `SYSTEM_ADMIN_PASSWORD` and `STAGE_BASE_URL` (e.g. `https://<worker>.<account>.workers.dev`), and passes `--base-url` to `restest`. `--playground` uses `playground/backend/.dev.vars` instead.
+
 **`restest` aborts the whole run on the first non-2xx response by default.**
 If your suite needs to assert an expected error response (`{"field": "ok",
 "value": false}`, `409` duplicate, `400` invalid enum, `404` not-found), you

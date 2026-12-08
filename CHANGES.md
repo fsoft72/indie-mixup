@@ -1,5 +1,13 @@
 # CHANGES
 
+## 2026-12-08 - LiWE3 update (cf-liwe3-ng 36fafdf)
+
+- Updated `liwe3/`, `scripts/`, `work/agents`, `work/templates`, the standard `work/modules` JSON, `.agents`, `.githooks` and the shared docs from cf-liwe3-ng `master` (`36fafdf`): `tags` module ported to flow2code (new frontend package), `system` config overrides from the admin UI, `user` registration, OAuth provider enable, login domain choice and configurable `Login` texts, `upload` HTTP Range support, euro formatters, new DataGrid look, `routeGet` JSON query decoding, `rt.sh --stage`.
+- Removed the 22 old `tags` files (hand written methods, tests and docs) deleted upstream. `liwe3/modules/indiegame` (module of this app kept under `liwe3/modules`) is untouched: it is not in cf-liwe3-ng, so it is never in the manifest and the update never deletes it.
+- New `scripts/data/liwe3-update.manifest` (files installed by the update and source commit): keep it committed, from the next update the files removed upstream are deleted automatically.
+- `pnpm check` now passes. Fixes: `routes-audit.test.ts` flagged `indiegame` although all its routes have a gate (fixed upstream in `36fafdf`); `app/backend` and `indiegame/frontend` had `"test": "vitest"` (watch mode, fails with no test files), now `vitest run --passWithNoTests` like the other packages; the root `build` script no longer uses `--parallel`, which ignored the dependency order (`TS6305`, `dist` of `@backend/liwe3` not built yet).
+- The build needs `app/frontend/.env` (git ignored, missing in this checkout): create it from `app/frontend/.env.example`, the theme reads `PUBLIC_PROJECT_KEY` from it.
+
 ## 2026-11-13
 
 ### app: share image (Open Graph)

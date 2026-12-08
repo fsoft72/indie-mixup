@@ -90,7 +90,7 @@
       ],
       "returnType": "TagListResult",
       "returnName": "",
-      "is_array": true,
+      "is_array": false,
       "permissions": {
         "public": false,
         "logged": true,
@@ -127,7 +127,7 @@
           "type": "str",
           "name": "slug",
           "description": "Optional URL-friendly slug (auto-generated if not provided)",
-          "is_required": true,
+          "is_required": false,
           "is_private": false,
           "is_array": false,
           "is_query": false,
@@ -399,7 +399,7 @@
       ],
       "returnType": "TagListByObjectResult",
       "returnName": "",
-      "is_array": true,
+      "is_array": false,
       "permissions": {
         "public": false,
         "logged": true,
@@ -612,7 +612,7 @@
       ],
       "returnType": "TagFindByAffinityResult",
       "returnName": "",
-      "is_array": true,
+      "is_array": false,
       "permissions": {
         "public": false,
         "logged": true,
@@ -699,7 +699,7 @@
       ],
       "returnType": "TagSearchResult",
       "returnName": "",
-      "is_array": true,
+      "is_array": false,
       "permissions": {
         "public": false,
         "logged": true,
@@ -860,7 +860,7 @@
       ],
       "returnType": "TagStatsResult",
       "returnName": "",
-      "is_array": true,
+      "is_array": false,
       "permissions": {
         "public": false,
         "logged": true,
@@ -960,7 +960,7 @@
       ],
       "returnType": "TagBulkAddResult",
       "returnName": "",
-      "is_array": true,
+      "is_array": false,
       "permissions": {
         "public": false,
         "logged": false,
@@ -1121,7 +1121,7 @@
       ],
       "returnType": "TagListByModuleResult",
       "returnName": "",
-      "is_array": true,
+      "is_array": false,
       "permissions": {
         "public": false,
         "logged": true,
@@ -1226,13 +1226,13 @@
         {
           "id": "fld.mgtags.tag.id",
           "name": "id",
-          "type": "int",
+          "type": "str",
           "is_array": false,
           "is_required": false,
           "is_private": false,
-          "description": "Primary key, auto-incremented",
+          "description": "Unique tag id (mkid \"tag\")",
           "index": "u",
-          "size": 0,
+          "size": 64,
           "min_length": 0
         },
         {
@@ -1254,7 +1254,7 @@
           "is_array": false,
           "is_required": true,
           "is_private": false,
-          "description": "URL-friendly slug",
+          "description": "URL-friendly slug, unique inside the domain",
           "index": "m",
           "size": 100,
           "min_length": 0
@@ -1302,7 +1302,7 @@
           "is_array": false,
           "is_required": false,
           "is_private": false,
-          "description": "Tag weight for relevance calculations",
+          "description": "Tag weight for relevance calculations (set to 1.0 on creation when missing)",
           "index": "m",
           "size": 0,
           "min_length": 0
@@ -1314,7 +1314,7 @@
           "is_array": false,
           "is_required": true,
           "is_private": false,
-          "description": "Whether the tag is active",
+          "description": "Whether the tag is active (set to true on creation)",
           "index": "m",
           "size": 0,
           "min_length": 0
@@ -1362,7 +1362,7 @@
           "is_array": false,
           "is_required": true,
           "is_private": false,
-          "description": "Tag domain",
+          "description": "Domain the tag belongs to: slugs are unique per domain",
           "index": "m",
           "size": 64,
           "min_length": 0
@@ -1380,25 +1380,25 @@
         {
           "id": "fld.mgtags.taggable.id",
           "name": "id",
-          "type": "int",
+          "type": "str",
           "is_array": false,
           "is_required": false,
           "is_private": false,
-          "description": "Primary key, auto-incremented",
-          "index": "m",
-          "size": 0,
+          "description": "Unique assignment id (mkid \"tgb\")",
+          "index": "u",
+          "size": 64,
           "min_length": 0
         },
         {
           "id": "fld.mgtags.taggable.tag_id",
           "name": "tag_id",
-          "type": "int",
+          "type": "str",
           "is_array": false,
           "is_required": true,
           "is_private": false,
-          "description": "Foreign key to tags table",
+          "description": "Id of the assigned tag (tags.id). The domain of an assignment is the domain of its tag",
           "index": "m",
-          "size": 0,
+          "size": 64,
           "min_length": 0
         },
         {
@@ -1432,7 +1432,7 @@
           "is_array": false,
           "is_required": false,
           "is_private": false,
-          "description": "Relevance score of the tag to the object (0-1)",
+          "description": "Relevance score of the tag to the object (0-1, set to 1.0 on creation when missing)",
           "index": "m",
           "size": 0,
           "min_length": 0
@@ -1632,7 +1632,7 @@
         {
           "id": "fld.mgtags.tagwithassignmentinfo.tagId",
           "name": "tagId",
-          "type": "int",
+          "type": "str",
           "is_array": false,
           "is_required": true,
           "is_private": false,
@@ -2024,7 +2024,7 @@
         {
           "id": "fld.mgtags.tagusagestats.tagId",
           "name": "tagId",
-          "type": "int",
+          "type": "str",
           "is_array": false,
           "is_required": true,
           "is_private": false,
@@ -2144,11 +2144,11 @@
         {
           "id": "fld.mgtags.tagusagestats.lastUsed",
           "name": "lastUsed",
-          "type": "int",
+          "type": "str",
           "is_array": false,
           "is_required": true,
           "is_private": false,
-          "description": "Timestamp of last use",
+          "description": "Creation timestamp of the most recent assignment (null when the tag is unused)",
           "index": "",
           "size": 0,
           "min_length": 0
@@ -2379,27 +2379,27 @@
     "evt.tags.list_by_objects": {
       "id": "evt.tags.list_by_objects",
       "name": "tags.call.list_by_objects",
-      "description": "List the active tags of many objects at once (callable by other modules). Payload: { module: string, ids: string[] }. Returns { tags: Record<string, Tag[]> }, one entry per requested id (empty array when the object has no active tags)"
+      "description": "List the active tags of many objects at once (callable by other modules). Payload: { module: string, ids: string[] }. Returns { tags: Record<string, Tag[]> }, one entry per requested id (empty array when the object has no active tags). Only the tags of the caller domain are returned"
     },
     "evt.tags.find_objects_by_tag": {
       "id": "evt.tags.find_objects_by_tag",
       "name": "tags.call.find_objects_by_tag",
-      "description": "Find the objects of a module carrying an active tag (callable by other modules). Payload: { module: string, tag_slug: string }. Returns { ids: string[] }. Tags are not domain scoped: callers MUST intersect the ids with their own domain-filtered rows"
+      "description": "Find the objects of a module carrying an active tag (callable by other modules). Payload: { module: string, tag_slug: string }. Returns { ids: string[] }. The tag is looked up in the caller domain"
     },
     "evt.tags.tag_add": {
       "id": "evt.tags.tag_add",
       "name": "tags.call.tag_add",
-      "description": "Callable by other modules: forwards the payload (same params as tag_add) to the tag_add method and returns its response untouched"
+      "description": "Callable by other modules: forwards the payload (same params as tags_tag_add) to the tags_tag_add method and returns its response untouched"
     },
     "evt.tags.obj_add": {
       "id": "evt.tags.obj_add",
       "name": "tags.call.obj_add",
-      "description": "Callable by other modules: forwards the payload (same params as tag_object) to the tag_object method and returns its response untouched"
+      "description": "Callable by other modules: forwards the payload (same params as tags_obj_add) to the tags_obj_add method and returns its response untouched"
     },
     "evt.tags.obj_del": {
       "id": "evt.tags.obj_del",
       "name": "tags.call.obj_del",
-      "description": "Callable by other modules: forwards the payload (same params as tag_remove_object) to the tag_remove_object method and returns its response untouched"
+      "description": "Callable by other modules: forwards the payload (same params as tags_obj_del) to the tags_obj_del method and returns its response untouched"
     }
   },
   "id_owner": "user.7146fb62e9a458952246479bcca935f7.4hue",

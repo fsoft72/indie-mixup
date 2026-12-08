@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LOGGED, PUBLIC, routeBody, routeGet } from '../src/routes';
+import { LOGGED, PUBLIC, parseQueryParams, routeBody, routeGet } from '../src/routes';
 import { collectRouteList, publicRoutes, routeMapAll, routeMapGet, routeMapReset } from '../src/route-map';
 
 /**
@@ -130,5 +130,19 @@ describe('collectRouteList', () => {
 			{ method: 'POST', path: '/api/user/login', handler: pub },
 			{ method: 'GET', path: '/api/user/me', handler: priv },
 		] ) ).toEqual( [ 'POST /api/user/login' ] );
+	});
+});
+
+describe('routeGet query decoding', () => {
+	it('decodes JSON array and object values sent by the ApiClient', async () => {
+		const handler = routeGet( okMethod, { perms: PUBLIC } );
+		await handler( makeC( makeCtx( null ), { query: { id: '["a","b"]', filter: '{"x":1}' } } ) as any );
+
+		expect( okMethod ).toHaveBeenCalledWith( expect.anything(), { id: [ 'a', 'b' ], filter: { x: 1 } } );
+	});
+
+	it('leaves plain strings, scalars and invalid JSON untouched', () => {
+		expect( parseQueryParams( { a: 'hello', b: '12', c: 'true', d: '[oops', e: '{bad}', f: '' } ) )
+			.toEqual( { a: 'hello', b: '12', c: 'true', d: '[oops', e: '{bad}', f: '' } );
 	});
 });

@@ -520,6 +520,35 @@ export const user_set_password_max_age = async ( params : {
 	return res;
 };
 
+export const user_password_forgot = async ( params : {
+	email : string;
+}, options? : LiWEActionOptions ) : Promise<LiWEResponse<boolean>> => {
+	const res = await _internalCall<typeof params, boolean>( apiClient.post, '/api/user/password/forgot', params, options );
+
+	/*=== f2c_start user_password_forgot ===*/
+
+	// Add custom code here
+
+	/*=== f2c_end user_password_forgot ===*/
+
+	return res;
+};
+
+export const user_password_reset = async ( params : {
+	token : string;
+	password : string;
+}, options? : LiWEActionOptions ) : Promise<LiWEResponse<boolean>> => {
+	const res = await _internalCall<typeof params, boolean>( apiClient.post, '/api/user/password/reset', params, options );
+
+	/*=== f2c_start user_password_reset ===*/
+
+	// Add custom code here
+
+	/*=== f2c_end user_password_reset ===*/
+
+	return res;
+};
+
 export const user_register = async ( params : {
 	username : string;
 	email : string;

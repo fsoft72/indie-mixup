@@ -12,8 +12,8 @@ What are you doing?
 ├─ Creating a NEW module (structure, files, flow2code)
 │  └─ Read: MODULE_CREATION.md
 │
-├─ Adding / removing a module in the APP (index.ts, package.json, tsconfig, pnpm dev)
-│  └─ Read: MODULE_CREATION.md -> "Backend Type-Check Watcher" and "Wiring the Module Into the Worker"
+├─ Adding / removing a module in the APP (index.ts, package.json, tsconfig, build)
+│  └─ Read: MODULE_CREATION.md -> "Backend Type Check" and "Wiring the Module Into the Worker"
 │
 ├─ Writing IMPLEMENTATION CODE inside method files (f2c blocks)
 │  └─ Read: METHOD_IMPLEMENTATION.md
@@ -75,7 +75,7 @@ What are you doing?
 - You need to know which files flow2code generates vs which you write
 - You are setting up `module_init()`, listeners, or inter-module events
 - You add or remove a module in `app/backend/src/index.ts` (run `work/scripts/sync_modules.py`)
-- `pnpm dev` does not build / watch a module, or the pre-commit hook says the module config is out of sync
+- `pnpm run predev` does not build a module, or the pre-commit hook says the module config is out of sync
 
 ### Read `METHOD_IMPLEMENTATION.md` when:
 

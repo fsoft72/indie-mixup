@@ -7,7 +7,7 @@
 		"start": "sleep 5 && wrangler dev",
 		"deploy:stage": "pnpm -F app-frontend build && wrangler deploy --env stage",
 		"deploy:prod": "PUBLIC_LIWE_SERVER=https://indiemixup.org pnpm -F app-frontend build && wrangler deploy --env prod",
-		"test": "vitest",
+		"test": "vitest run --passWithNoTests",
 		"cf-typegen": "wrangler types",
 		"migrations:dev": "wrangler d1 migrations apply indie-mixup-dev --local",
 		"migrations:test": "wrangler d1 migrations apply indie-mixup-test --local",

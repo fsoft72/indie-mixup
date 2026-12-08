@@ -73,6 +73,42 @@ const _gateReject = async ( c : Context<HonoEnv>, ctx : LiWECtx ) => {
 };
 
 /**
+ * Decodes the query string values that the frontend `ApiClient` serialized with
+ * `JSON.stringify` (arrays and objects). A value is decoded only when it starts
+ * with `[` or `{` and is valid JSON resulting in an array or an object; every
+ * other value is left untouched.
+ *
+ * @param query - the raw query object (all values are strings)
+ * @returns A new object with the JSON array/object values parsed
+ */
+export const parseQueryParams = ( query : Record<string, string> ) : Record<string, unknown> => {
+	const out : Record<string, unknown> = {};
+
+	for ( const [ key, val ] of Object.entries( query ) ) {
+		out[key] = _parseJsonValue( val );
+	}
+
+	return out;
+};
+
+/**
+ * Parses a single query value when it looks like a JSON array or object.
+ *
+ * @param val - the raw query string value
+ * @returns The parsed array/object, or the original value
+ */
+const _parseJsonValue = ( val : string ) : unknown => {
+	if ( typeof val !== 'string' || ( val[0] !== '[' && val[0] !== '{' ) ) return val;
+
+	try {
+		const parsed = JSON.parse( val );
+		return parsed !== null && typeof parsed === 'object' ? parsed : val;
+	} catch {
+		return val;
+	}
+};
+
+/**
  * Wraps a GET method into a Hono route handler.
  * Extracts query parameters and passes them to the method.
  *
@@ -88,7 +124,7 @@ export const routeGet = ( method : MethodFn, options : RouteOptions ) => {
 
 		if ( !( await _gateCheck( ctx, options.perms ) ) ) return _gateReject( c, ctx );
 
-		const res = await method( ctx, c.req.query() );
+		const res = await method( ctx, parseQueryParams( c.req.query() ) );
 		if ( res.response ) return res.response;
 		return c.json( res, res.status );
 	};

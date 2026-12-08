@@ -8,7 +8,7 @@
 		"prepare": "git config core.hooksPath .githooks || true",
 		"format": "dprint fmt",
 		"format:check": "dprint check",
-		"build": "pnpm --recursive --parallel --filter=!./playground/** run build",
+		"build": "pnpm --recursive --filter=!./playground/** run build",
 		"predev": "pnpm --recursive --workspace-concurrency=3 $(work/scripts/sync_modules.py --filters) run build",
 		"dev": "pnpm --recursive --parallel $(work/scripts/sync_modules.py --filters) run dev",
 		"test": "pnpm --recursive --filter=!./playground/** run test",

@@ -89,7 +89,7 @@ Each block has a label that identifies its purpose:
 ### Example: index.ts
 
 ```typescript
-import { LOGGED, type LiWEApp, PUBLIC, permissions_register, routeBody, routeGet } from '@backend/liwe3/core';
+import { LOGGED, type LiWEApp, PUBLIC, permissions_register, routeBody, routeGet } from '@backend/liwe3';
 import { MY_MODULE_PERM_CREATE } from './perms';
 // ... generated imports ...
 
@@ -123,7 +123,7 @@ export const module_init = async ( app : LiWEApp ) => {
 
 ```typescript
 import { LiWEApp, type LiWECtx, LiWEResponse, responseError, responseSuccess, z } from './utils';
-import { paramsValidation } from '@backend/liwe3/core';
+import { paramsValidation } from '@backend/liwe3';
 
 /*=== f2c_start my_method_headers ===*/
 import { my_table } from '../schema';
@@ -212,7 +212,7 @@ It generates the complete backend structure:
 - `methods/index.ts` - Re-exports
 - `index.ts` - `module_init()` with route registration
 - `listeners.ts` - Event listener stubs
-- `package.json` - Dependencies (no `dev` script: see "Backend Type-Check Watcher")
+- `package.json` - Dependencies (no `dev` script: see "Backend Type Check")
 - `tsconfig.json` - `composite: true` plus a `references` entry to `liwe3/backend/core`
 - `sql/*.sql` - Raw SQL schema
 
@@ -250,7 +250,7 @@ Modules are loaded by the main app. The app calls `module_init()` for each regis
 In your app's worker entry point:
 
 ```typescript
-import { module_init as user_init } from '@backend/modules/user';
+import { module_init as user_init } from '@backend-modules/user';
 import { module_init as my_module_init } from '@app/modules/my-module';
 
 // During app startup:
@@ -264,12 +264,12 @@ Use events to communicate between modules. Never import directly from another mo
 
 ```typescript
 // Emit an event
-import { liwe_event_emit } from '@backend/liwe3/core';
+import { liwe_event_emit } from '@backend/liwe3';
 
 const result = await liwe_event_emit( 'user.call.user.get', { id: userId } );
 
 // Register a listener
-import { liwe_event_register } from '@backend/liwe3/core';
+import { liwe_event_register } from '@backend/liwe3';
 
 liwe_event_register( 'user.call.user.get', async ( app, data ) => {
 	// handle the event
@@ -292,11 +292,17 @@ liwe_event_register( 'user.call.user.get', async ( app, data ) => {
 
 ---
 
-## Backend Type-Check Watcher (`tsc -b`)
+## Backend Type Check (`tsc -b`)
 
-`pnpm dev` runs **one** `tsc -b ../../../tsconfig.backend.json --watch` (owned by
-`liwe3/backend/core`) that builds every backend package with a shared compiler.
-Do **not** give a backend package its own `"dev": "tsc --watch"`: each one loads
+Build on demand: do **not** start the root `pnpm dev` watcher and do not rely on it,
+it uses too much memory (see `AGENTS.md` -> "BUILDING: on demand, no watcher").
+One `tsc -b` run builds every backend package of the app with a shared compiler:
+
+```bash
+pnpm --filter @backend/liwe3 exec tsc -b ../../../tsconfig.backend.json
+```
+
+It must end with no errors. Do **not** give a backend package its own `"dev": "tsc --watch"`: each one loads
 a full TypeScript program (300 to 600 MB) and a dozen of them froze the machine.
 
 The generated `package.json` already has no `dev` script, and the generated
@@ -322,17 +328,12 @@ package still has its own `tsc --watch`. It does not touch `moduleRegister()`
 order, `config.json` or `wrangler.jsonc`. Run it after adding or removing a module
 in `index.ts`, then `pnpm install --lockfile-only` if a `package.json` changed.
 
-The root `pnpm dev` / `predev` use `--filters`, so a module is built and watched
-only if the app imports it (backend) or lists it in `app/frontend/package.json`
-(frontend).
-
-Final check: `cd liwe3/backend/core && pnpm exec tsc -b ../../../tsconfig.backend.json`
-must end with no errors.
-
-Only the modules the app imports are built and watched. If you edit a module the
-app does not import (for example one used only by the playground), nothing
-rebuilds its `dist`: run `pnpm -C liwe3/modules/<name>/backend build` by hand, or
-add the module to `index.ts`.
+`pnpm run predev` (one-shot build, then exits) uses `--filters`, so it builds a
+module only if the app imports it (backend) or lists it in
+`app/frontend/package.json` (frontend). The `tsc -b` command above covers the same
+backend modules. If you edit a module the app does not import (for example one used
+only by the playground), neither of them rebuilds its `dist`: run
+`pnpm -C liwe3/modules/<name>/backend build`, or add the module to `index.ts`.
 
 ---
 
@@ -350,8 +351,8 @@ In `app/backend` a module is wired by two things:
 
 The real npm package name uses a **hyphen** (`@backend-modules/x`). The app has no
 `alias` block in `wrangler.jsonc`: wrangler resolves the import through the
-workspace package, so it uses the built `dist/` of the module (kept fresh by
-`pnpm dev`). Only `playground/backend` (not part of the workspace) lists every
+workspace package, so it uses the built `dist/` of the module: rebuild it after
+every change (`pnpm --filter @backend-modules/<name> run build`). Only `playground/backend` (not part of the workspace) lists every
 module in `wrangler.jsonc` -> `alias`, pointing to the module `src/index.ts`; add
 the module there too if the playground must use it.
 
@@ -372,8 +373,8 @@ Not specific to any one module - check for these once per fresh clone /
   invalid key blocks `pnpm install` for the _entire workspace_.
 - **`app_init` import.** Import `app_init` from the package root:
   `import { LiWEApp, app_init } from '@backend/liwe3';` - a deeper subpath
-  like `'@backend/liwe3/core/src/app'` fails to resolve under wrangler's
-  bundler (the alias only covers the exact `@backend/liwe3/core` specifier).
+  like `'@backend/liwe3/src/app'` fails to resolve under wrangler's
+  bundler (the alias only covers the exact `@backend/liwe3` specifier).
 - **`pnpm approve-builds --all`** is needed once per machine for
   `esbuild`/`sharp`/`workerd` postinstall scripts.
 - **`.dev.vars` placeholder secrets are too short.** `.dev.vars.example`'s

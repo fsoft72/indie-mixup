@@ -130,7 +130,7 @@ A module JSON file consists of these main sections:
 | `functions`     | Reserved for future use                               | ✅ Yes   | ✅ Yes (always `{}`) |
 | `enums`         | Reserved for future use                               | ✅ Yes   | ✅ Yes (always `{}`) |
 
-**File Location:** `@backend/modules/work/modules/<module_name>.json`
+**File Location:** `work/modules/<module_name>.json`
 
 **Modeling an `enum(a,b,c)` column** (LIWE3-PROJECT.md spec notation): since
 `enums` is reserved/always empty, use `"type": "str"` with a sane `size` (e.g.
@@ -2020,11 +2020,11 @@ Every database type should include these fields:
 
 Study these real module JSON files for reference:
 
-| Module          | Location                                         | Complexity | Key Features                            |
-| --------------- | ------------------------------------------------ | ---------- | --------------------------------------- |
-| **Credentials** | `@backend/modules/work/modules/credentials.json` | Simple     | Basic CRUD, minimal fields              |
-| **Upload**      | `@backend/modules/work/modules/upload.json`      | Medium     | File operations, metadata               |
-| **Wallet**      | `@backend/modules/work/modules/wallet.json`      | Complex    | Multiple types, transactions, transfers |
+| Module          | Location                        | Complexity | Key Features                            |
+| --------------- | ------------------------------- | ---------- | --------------------------------------- |
+| **Credentials** | `work/modules/credentials.json` | Simple     | Basic CRUD, minimal fields              |
+| **Upload**      | `work/modules/upload.json`      | Medium     | File operations, metadata               |
+| **Wallet**      | `work/modules/wallet.json`      | Complex    | Multiple types, transactions, transfers |
 
 ---
 

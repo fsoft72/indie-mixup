@@ -1,0 +1,81 @@
+{
+	"actions": [
+		{
+			"title": "Anonymous callers cannot use the admin endpoints",
+			"method": "PATCH",
+			"url": "/api/tags/merge",
+			"auth": false,
+			"body": { "source_tag_slug": "rt-vue", "target_tag_slug": "rt-react" },
+			"status_code": 401
+		},
+		{
+			"title": "Merging a tag into itself is rejected",
+			"method": "PATCH",
+			"url": "/api/tags/merge",
+			"body": { "source_tag_slug": "rt-vue", "target_tag_slug": "rt-vue" },
+			"status_code": 400
+		},
+		{
+			"title": "Merge rt-vue into rt-react (p1 already has both: one duplicate dropped)",
+			"method": "PATCH",
+			"url": "/api/tags/merge",
+			"body": { "source_tag_slug": "rt-vue", "target_tag_slug": "rt-react" },
+			"tests": [
+				{ "field": "data.merged_count", "value": 1 },
+				{ "field": "data.skipped_count", "value": 1 }
+			]
+		},
+		{
+			"title": "The source tag is now inactive",
+			"method": "POST",
+			"url": "/api/tags/search",
+			"body": { "query": "rt-vue" },
+			"tests": [{ "field": "#data.tags", "value": 0 }]
+		},
+		{
+			"method": "POST",
+			"url": "/api/tags/search",
+			"body": { "query": "rt-vue", "active_only": false },
+			"tests": [
+				{ "field": "#data.tags", "value": 1 },
+				{ "field": "data.tags[0].is_active", "value": false }
+			]
+		},
+		{
+			"title": "All the projects now carry rt-react",
+			"method": "POST",
+			"url": "/api/tags/find/by/tags",
+			"body": { "tag_slugs": ["rt-react"], "target_module": "rt-projects" },
+			"tests": [{ "field": "#data.objects", "value": 3 }]
+		},
+		{
+			"title": "Bulk remove tags from p1",
+			"method": "DELETE",
+			"url": "/api/tags/bulk/del",
+			"body": { "tag_slugs": ["rt-react", "rt-vue"], "module": "rt-projects", "id_object": "p1" },
+			"tests": [{ "field": "data.removed_count", "value": 1 }]
+		},
+		{
+			"method": "GET",
+			"url": "/api/tags/obj/list",
+			"body": { "module": "rt-projects", "id_object": "p1" },
+			"tests": [{ "field": "#data.tags", "value": 0 }]
+		},
+		{
+			"title": "Bulk add with overwrite replaces the tags of p2",
+			"method": "POST",
+			"url": "/api/tags/bulk/add",
+			"body": { "tag_slugs": ["rt-urgent"], "module": "rt-projects", "id_object": "p2", "overwrite_existing": true },
+			"tests": [{ "field": "#data.tagged", "value": 1 }]
+		},
+		{
+			"method": "GET",
+			"url": "/api/tags/obj/list",
+			"body": { "module": "rt-projects", "id_object": "p2" },
+			"tests": [
+				{ "field": "#data.tags", "value": 1 },
+				{ "field": "data.tags[0].tagSlug", "value": "rt-urgent" }
+			]
+		}
+	]
+}

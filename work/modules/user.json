@@ -1772,6 +1772,79 @@
         "logged": false,
         "admins": false
       }
+    },
+    "endp.mt4fg0pw.fgt1": {
+      "id": "endp.mt4fg0pw.fgt1",
+      "method": "POST",
+      "url": "/user/password/forgot",
+      "short_descr": "Request a password reset link",
+      "description": "Sends a password reset link to the email, if a user with that address exists. Always answers success, so the endpoint does not reveal which emails are registered. Replaces any previous unused password_reset token of the user and generates a fresh one valid for 1 hour. At most one email every 5 minutes per user (silently ignored otherwise). Unauthenticated endpoint that triggers an outbound email, so it is rate limited per IP (RL_AUTH).",
+      "parameters": [
+        {
+          "id": "param.mt4fg0pw.em01",
+          "type": "str",
+          "name": "email",
+          "description": "Email address of the account",
+          "is_required": true,
+          "is_private": false,
+          "is_array": false,
+          "is_query": false,
+          "query": false,
+          "default": "",
+          "value": ""
+        }
+      ],
+      "returnType": "boolean",
+      "returnName": "",
+      "is_array": false,
+      "permissions": {
+        "public": true,
+        "logged": false,
+        "admins": false
+      }
+    },
+    "endp.mt4fg0pw.rst1": {
+      "id": "endp.mt4fg0pw.rst1",
+      "method": "POST",
+      "url": "/user/password/reset",
+      "short_descr": "Set a new password with a reset token",
+      "description": "Completes the forgot password flow. Takes the token received by email and the new password (min 8 characters). The token is single use. On success stores the password, clears the expired flag and invalidates every existing session of the user (token_version bump). Unauthenticated, so it is rate limited per IP (RL_AUTH).",
+      "parameters": [
+        {
+          "id": "param.mt4fg0pw.tk01",
+          "type": "str",
+          "name": "token",
+          "description": "Token received by email",
+          "is_required": true,
+          "is_private": false,
+          "is_array": false,
+          "is_query": false,
+          "query": false,
+          "default": "",
+          "value": ""
+        },
+        {
+          "id": "param.mt4fg0pw.pw01",
+          "type": "str",
+          "name": "password",
+          "description": "The new password (min 8 characters)",
+          "is_required": true,
+          "is_private": true,
+          "is_array": false,
+          "is_query": false,
+          "query": false,
+          "default": "",
+          "value": ""
+        }
+      ],
+      "returnType": "boolean",
+      "returnName": "",
+      "is_array": false,
+      "permissions": {
+        "public": true,
+        "logged": false,
+        "admins": false
+      }
     }
   },
   "enums": {},

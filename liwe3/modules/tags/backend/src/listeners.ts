@@ -2,11 +2,9 @@ import { LiWEApp, type LiWECtx, type LiWEResponse, liwe_event_register, logger, 
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { TAGS_CALL_FIND_OBJECTS_BY_TAG, TAGS_CALL_LIST_BY_OBJECTS, TAGS_CALL_OBJ_ADD, TAGS_CALL_OBJ_DEL, TAGS_CALL_TAG_ADD } from './events';
-import { tag_add, tag_object, tag_remove_object } from './methods';
-import { type Tag, taggables, tags } from './schema';
-
-// Max bound parameters per query is 100 on D1: keep ids chunks well below it
-const IDS_CHUNK_SIZE = 50;
+import { tags_obj_add, tags_obj_del, tags_tag_add } from './methods';
+import { TAGS_IDS_CHUNK_SIZE, tags_caller, tags_chunk } from './methods/utils';
+import { type TagDB, taggables, tags } from './schema';
 
 export const ZListByObjectsSchema = z.object( {
 	module: z.string().min( 1 ),
@@ -18,26 +16,14 @@ export const ZFindObjectsByTagSchema = z.object( {
 	tag_slug: z.string().min( 1 ),
 } );
 
-/**
- * Splits a list in chunks of at most `size` items.
- *
- * @param items - the list to split
- * @param size - max items per chunk
- */
-const _chunk = <T>( items : T[], size : number ) : T[][] => {
-	const out : T[][] = [];
-	for ( let i = 0; i < items.length; i += size ) out.push( items.slice( i, i + size ) );
-	return out;
-};
-
-/** Handler of a forwarding call event: runs a legacy (app, params) method with the caller app */
-type CallMethod = ( app : LiWEApp, params : any ) => Promise<LiWEResponse<unknown>>;
+/** Handler of a forwarding call event: runs a tags method with the caller context */
+type CallMethod = ( ctx : LiWECtx, params : any ) => Promise<LiWEResponse<unknown>>;
 
 /** Methods exposed as forwarding `tags.call.*` events, keyed by event name */
 export const TAGS_CALL_METHODS : Record<string, CallMethod> = {
-	[TAGS_CALL_TAG_ADD]: tag_add,
-	[TAGS_CALL_OBJ_ADD]: tag_object,
-	[TAGS_CALL_OBJ_DEL]: tag_remove_object,
+	[TAGS_CALL_TAG_ADD]: tags_tag_add,
+	[TAGS_CALL_OBJ_ADD]: tags_obj_add,
+	[TAGS_CALL_OBJ_DEL]: tags_obj_del,
 };
 
 /**
@@ -48,7 +34,7 @@ const _call_listeners = () : void => {
 	for ( const [ name, method ] of Object.entries( TAGS_CALL_METHODS ) ) {
 		liwe_event_register( name, async ( ctx : LiWECtx, event_data : unknown ) => {
 			try {
-				return await method( ctx.app, event_data );
+				return await method( ctx, event_data );
 			} catch ( err ) {
 				// the thrown text may carry internals: log it, answer a generic message
 				logger.error( 'Tags call failed', err instanceof Error ? err : undefined, { event: name } );
@@ -60,6 +46,7 @@ const _call_listeners = () : void => {
 
 /**
  * Registers the tags.call.* listeners (callable by other modules via liwe_event_call).
+ * Every call works on the tags of the caller domain (`ctx.user().domain`, `_` without a user).
  *
  * @param app - the LiWE application
  */
@@ -70,7 +57,7 @@ export const listeners_init = ( app : LiWEApp ) => {
 
 	/**
 	 * tags.call.list_by_objects
-	 * Payload: { module, ids }. Returns { tags: Record<id, Tag[]> } with active tags only
+	 * Payload: { module, ids }. Returns { tags: Record<id, Tag[]> } with the active tags of the caller domain
 	 * and an entry (possibly empty) for every requested id.
 	 */
 	liwe_event_register( TAGS_CALL_LIST_BY_OBJECTS, async ( ctx : LiWECtx, event_data : unknown ) => {
@@ -78,15 +65,16 @@ export const listeners_init = ( app : LiWEApp ) => {
 		if ( !validated.success ) return responseError( validated.error.message, 400, 'ERROR_INVALID_TAGS_CALL_DATA' );
 
 		const { module, ids } = validated.data;
-		const res : Record<string, Tag[]> = {};
+		const { domain } = await tags_caller( ctx );
+		const res : Record<string, TagDB[]> = {};
 		ids.forEach( ( id ) => res[id] = [] );
 
-		for ( const chunk of _chunk( ids, IDS_CHUNK_SIZE ) ) {
+		for ( const chunk of tags_chunk( ids, TAGS_IDS_CHUNK_SIZE ) ) {
 			const rows = await ctx.app.db
 				.select( { id_object: taggables.id_object, tag: tags } )
 				.from( taggables )
 				.innerJoin( tags, eq( taggables.tag_id, tags.id ) )
-				.where( and( eq( taggables.module, module ), inArray( taggables.id_object, chunk ), eq( tags.is_active, true ) ) )
+				.where( and( eq( tags.domain, domain ), eq( taggables.module, module ), inArray( taggables.id_object, chunk ), eq( tags.is_active, true ) ) )
 				.orderBy( asc( tags.name ) )
 				.all();
 
@@ -98,20 +86,20 @@ export const listeners_init = ( app : LiWEApp ) => {
 
 	/**
 	 * tags.call.find_objects_by_tag
-	 * Payload: { module, tag_slug }. Returns { ids: string[] } for an active tag.
-	 * Tags are not domain scoped: callers MUST intersect the ids with their own domain-filtered rows.
+	 * Payload: { module, tag_slug }. Returns { ids: string[] } for an active tag of the caller domain.
 	 */
 	liwe_event_register( TAGS_CALL_FIND_OBJECTS_BY_TAG, async ( ctx : LiWECtx, event_data : unknown ) => {
 		const validated = ZFindObjectsByTagSchema.safeParse( event_data );
 		if ( !validated.success ) return responseError( validated.error.message, 400, 'ERROR_INVALID_TAGS_CALL_DATA' );
 
 		const { module, tag_slug } = validated.data;
+		const { domain } = await tags_caller( ctx );
 
 		const rows = await ctx.app.db
 			.select( { id_object: taggables.id_object } )
 			.from( taggables )
 			.innerJoin( tags, eq( taggables.tag_id, tags.id ) )
-			.where( and( eq( taggables.module, module ), eq( tags.slug, tag_slug ), eq( tags.is_active, true ) ) )
+			.where( and( eq( tags.domain, domain ), eq( taggables.module, module ), eq( tags.slug, tag_slug ), eq( tags.is_active, true ) ) )
 			.all();
 
 		return responseSuccess( { ids: rows.map( ( r ) => r.id_object ) } );

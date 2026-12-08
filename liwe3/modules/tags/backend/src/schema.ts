@@ -1,77 +1,133 @@
 import { relations, sql } from 'drizzle-orm';
 import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
+/**
+ * Tag table schema for Drizzle ORM
+ */
 export const tags = sqliteTable( 'tags', {
-	id: integer( 'id', { mode: 'number' } ).primaryKey( { autoIncrement: true } ),
+	// Unique tag id (mkid "tag")
+	id: text( 'id', { length: 64 } ).primaryKey().$defaultFn( () => '' ),
+
+	// Tag name
 	name: text( 'name', { length: 100 } ).notNull(),
+
+	// URL-friendly slug, unique inside the domain
 	slug: text( 'slug', { length: 100 } ).notNull(),
+
+	// Tag description
 	description: text( 'description' ),
+
+	// Hex color code for visual representation
 	color: text( 'color', { length: 7 } ),
+
+	// Tag category for organization
 	category: text( 'category', { length: 50 } ),
-	weight: real( 'weight' ).default( 1.0 ),
-	is_active: integer( 'is_active', { mode: 'boolean' } ).notNull().default( true ),
-	created: integer( 'created', { mode: 'timestamp' } ).$defaultFn( () => new Date() ),
-	updated: integer( 'updated', { mode: 'timestamp' } ).$defaultFn( () => new Date() ),
-	updated_by: text( 'updated_by', { length: 64 } ),
-}, ( table ) => ( {
-	nameUnique: uniqueIndex( 'tags_name_unique' ).on( table.name ),
-	slugUnique: uniqueIndex( 'tags_slug_unique' ).on( table.slug ),
-	categoryIndex: index( 'tags_category_index' ).on( table.category ),
-	activeIndex: index( 'tags_active_index' ).on( table.is_active ),
-	weightIndex: index( 'tags_weight_index' ).on( table.weight ),
-	updatedIndex: index( 'tags_updated_index' ).on( table.updated ),
-	updatedByIndex: index( 'tags_updated_by_index' ).on( table.updated_by ),
-} ) );
 
+	// Tag weight for relevance calculations (set to 1.0 on creation when missing)
+	weight: real( 'weight' ),
+
+	// Whether the tag is active (set to true on creation)
+	is_active: integer( 'is_active', { mode: 'boolean' } ).notNull().default( false ),
+
+	// Creation timestamp
+	created: integer( 'created' ).$type<Date>().default( sql`(CURRENT_TIMESTAMP)` ),
+
+	// Last update timestamp
+	updated: integer( 'updated' ).$type<Date>().default( sql`(CURRENT_TIMESTAMP)` ),
+
+	// User ID who last updated the tag
+	updated_by: text( 'updated_by', { length: 64 } ),
+
+	// Domain the tag belongs to: slugs are unique per domain
+	domain: text( 'domain', { length: 64 } ).notNull(),
+}, ( table : any ) => [
+	// Index on name field for efficient name-based queries
+	index( 'idx_tags_name' ).on( table.name ),
+
+	// Index on slug field for efficient slug-based queries
+	index( 'idx_tags_slug' ).on( table.slug ),
+
+	// Index on category field for efficient category-based queries
+	index( 'idx_tags_category' ).on( table.category ),
+
+	// Index on weight field for efficient weight-based queries
+	index( 'idx_tags_weight' ).on( table.weight ),
+
+	// Index on is_active field for efficient is_active-based queries
+	index( 'idx_tags_is_active' ).on( table.is_active ),
+
+	// Index on updated field for sorting by update date
+	index( 'idx_tags_updated' ).on( table.updated ),
+
+	// Index on updated_by field for efficient updated_by-based queries
+	index( 'idx_tags_updated_by' ).on( table.updated_by ),
+
+	// Index on domain field for efficient domain-based queries
+	index( 'idx_tags_domain' ).on( table.domain ),
+] );
+
+/**
+ * Type inference for Tag table select operations
+ */
+export type TagDB = typeof tags.$inferSelect;
+
+/**
+ * Taggable table schema for Drizzle ORM
+ */
 export const taggables = sqliteTable( 'taggables', {
-	id: integer( 'id', { mode: 'number' } ).primaryKey( { autoIncrement: true } ),
-	tag_id: integer( 'tag_id', { mode: 'number' } ).notNull().references( () => tags.id, { onDelete: 'cascade' } ),
+	// Unique assignment id (mkid "tgb")
+	id: text( 'id', { length: 64 } ).primaryKey().$defaultFn( () => '' ),
+
+	// Id of the assigned tag (tags.id). The domain of an assignment is the domain of its tag
+	tag_id: text( 'tag_id', { length: 64 } ).notNull(),
+
+	// Module name that owns the tagged object
 	module: text( 'module', { length: 50 } ).notNull(),
+
+	// Object ID within the module
 	id_object: text( 'id_object', { length: 64 } ).notNull(),
-	relevance_score: real( 'relevance_score' ).default( 1.0 ),
-	created: integer( 'created', { mode: 'timestamp' } ).$defaultFn( () => new Date() ),
-	updated: integer( 'updated', { mode: 'timestamp' } ).$defaultFn( () => new Date() ),
+
+	// Relevance score of the tag to the object (0-1, set to 1.0 on creation when missing)
+	relevance_score: real( 'relevance_score' ),
+
+	// Assignment creation timestamp
+	created: integer( 'created' ).$type<Date>().default( sql`(CURRENT_TIMESTAMP)` ),
+
+	// Last update timestamp
+	updated: integer( 'updated' ).$type<Date>().default( sql`(CURRENT_TIMESTAMP)` ),
+
+	// User ID who last updated the assignment
 	updated_by: text( 'updated_by', { length: 64 } ),
+
+	// Whether the tag was automatically assigned
 	auto_tagged: integer( 'auto_tagged', { mode: 'boolean' } ).default( false ),
-}, ( table ) => ( {
-	entityTagUnique: uniqueIndex( 'taggables_entity_tag_unique' ).on(
-		table.module,
-		table.id_object,
-		table.tag_id,
-	),
-	tagIndex: index( 'taggables_tag_index' ).on( table.tag_id ),
-	entityIndex: index( 'taggables_entity_index' ).on( table.module, table.id_object ),
-	moduleIndex: index( 'taggables_module_index' ).on( table.module ),
-	relevanceIndex: index( 'taggables_relevance_index' ).on( table.relevance_score ),
-	updatedByIndex: index( 'taggables_updated_by_index' ).on( table.updated_by ),
-	autoTaggedIndex: index( 'taggables_auto_tagged_index' ).on( table.auto_tagged ),
-	createdIndex: index( 'taggables_created_index' ).on( table.created ),
-	updatedIndex: index( 'taggables_updated_index' ).on( table.updated ),
-	tagRelevanceIndex: index( 'taggables_tag_relevance_index' ).on( table.tag_id, table.relevance_score ),
-	entityRelevanceIndex: index( 'taggables_entity_relevance_index' ).on(
-		table.module,
-		table.id_object,
-		table.relevance_score,
-	),
-	moduleRelevanceIndex: index( 'taggables_module_relevance_index' ).on( table.module, table.relevance_score ),
-} ) );
+}, ( table : any ) => [
+	// Index on tag_id field for efficient tag_id-based queries
+	index( 'idx_taggables_tag_id' ).on( table.tag_id ),
 
-// ===== RELATIONS =====
+	// Index on module field for efficient module-based queries
+	index( 'idx_taggables_module' ).on( table.module ),
 
-export const tagsRelations = relations( tags, ( { many } ) => ( {
-	taggables: many( taggables ),
-} ) );
+	// Index on id_object field for efficient id_object-based queries
+	index( 'idx_taggables_id_object' ).on( table.id_object ),
 
-export const taggablesRelations = relations( taggables, ( { one } ) => ( {
-	tag: one( tags, {
-		fields: [ taggables.tag_id ],
-		references: [ tags.id ],
-	} ),
-} ) );
+	// Index on relevance_score field for efficient relevance_score-based queries
+	index( 'idx_taggables_relevance_score' ).on( table.relevance_score ),
 
-// ===== TYPE INFERENCE =====
+	// Index on created field for sorting by creation date
+	index( 'idx_taggables_created' ).on( table.created ),
 
-export type Tag = typeof tags.$inferSelect;
-export type NewTag = typeof tags.$inferInsert;
-export type Taggable = typeof taggables.$inferSelect;
-export type NewTaggable = typeof taggables.$inferInsert;
+	// Index on updated field for sorting by update date
+	index( 'idx_taggables_updated' ).on( table.updated ),
+
+	// Index on updated_by field for efficient updated_by-based queries
+	index( 'idx_taggables_updated_by' ).on( table.updated_by ),
+
+	// Index on auto_tagged field for efficient auto_tagged-based queries
+	index( 'idx_taggables_auto_tagged' ).on( table.auto_tagged ),
+] );
+
+/**
+ * Type inference for Taggable table select operations
+ */
+export type TaggableDB = typeof taggables.$inferSelect;

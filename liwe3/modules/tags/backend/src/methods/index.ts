@@ -1,27 +1,18 @@
 /**
- * @fileoverview Re-exports all tag methods and types
+ * @fileoverview Re-exports all tags methods and types
  */
 
-// Tag management
-export { tag_add, type TagAddParams, type TagAddResult } from './tag-add';
-export { tag_object, type TagObjectParams, type TagObjectResult } from './tag-object';
-export { tag_remove_object, type TagRemoveParams, type TagRemoveResult } from './tag-remove-object';
-export { tag_update_relevance, type UpdateTagRelevanceParams, type TagUpdateRelevanceResult } from './tag-update-relevance';
-
-// Tag listing and search
-export { tag_list, type TagListParams, type TagListResult } from './tag-list';
-export { tag_list_by_object, type TagListByObjectParams, type TagListByObjectResult } from './tag-list-by-object';
-export { tag_search, type TagSearchParams, type TagSearchResult } from './tag-search';
-export { tag_stats, type TagStatsParams, type TagStatsResult } from './tag-stats';
-export { tag_list_by_module, type TagListByModuleParams, type TagListByModuleResult } from './tag-list-by-module';
-
-// Bulk operations
-export { tag_bulk_add, type TagBulkAddParams, type TagBulkAddResult } from './tag-bulk-add';
-export { tag_bulk_remove, type TagBulkRemoveParams, type TagBulkRemoveResult } from './tag-bulk-remove';
-
-// Advanced search and affinity
-export { tag_find_by_tags, type TagFindByTagsParams, type TagFindByTagsResult } from './tag-find-by-tags';
-export { tag_find_by_affinity, type TagFindByAffinityParams, type TagFindByAffinityResult } from './tag-find-by-affinity';
-
-// Tag management
-export { tag_merge, type TagMergeParams, type TagMergeResult } from './tag-merge';
+export { tags_list, type TagsListParams } from './tags-list';
+export { tags_tag_add, type TagsTagAddParams } from './tags-tag-add';
+export { tags_obj_add, type TagsObjAddParams } from './tags-obj-add';
+export { tags_obj_del, type TagsObjDelParams } from './tags-obj-del';
+export { tags_obj_list, type TagsObjListParams } from './tags-obj-list';
+export { tags_find_by_tags, type TagsFindByTagsParams } from './tags-find-by-tags';
+export { tags_find_by_affinity, type TagsFindByAffinityParams } from './tags-find-by-affinity';
+export { tags_search, type TagsSearchParams } from './tags-search';
+export { tags_relevance_update, type TagsRelevanceUpdateParams } from './tags-relevance-update';
+export { tags_stats, type TagsStatsParams } from './tags-stats';
+export { tags_bulk_add, type TagsBulkAddParams } from './tags-bulk-add';
+export { tags_bulk_del, type TagsBulkDelParams } from './tags-bulk-del';
+export { tags_list_by_module, type TagsListByModuleParams } from './tags-list-by-module';
+export { tags_merge, type TagsMergeParams } from './tags-merge';

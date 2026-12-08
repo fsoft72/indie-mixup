@@ -499,6 +499,23 @@ const internalPageChange = ( page_ : number, rows : number ) => {
 	font-size: var(--table-font-size);
 }
 
+/* keep the rounded border close to the grid content */
+.dg-container.form-container {
+	padding: 0.25rem;
+}
+
+.dg-container :global(.checkbox-group),
+.dg-container :global(.radio-group) {
+	flex-wrap: nowrap;
+}
+
+.dg-container :global(.liwe3-btn) {
+	width: fit-content;
+	min-width: 2.5rem;
+	max-height: 3rem;
+	box-shadow: var(--liwe3-shadow-sm);
+}
+
 .dg-header {
 	flex: 0 0 auto;
 	background-color: var(--liwe3-surface-sunken);
@@ -509,6 +526,8 @@ const internalPageChange = ( page_ : number, rows : number ) => {
 	flex: 1 1 auto;
 	overflow: auto;
 	position: relative;
+	scrollbar-width: thin;
+	scrollbar-color: var(--liwe3-border) var(--liwe3-surface-sunken);
 }
 
 .dataview {
@@ -520,13 +539,27 @@ const internalPageChange = ( page_ : number, rows : number ) => {
 .actions {
 	display: flex;
 	flex-direction: row;
-	gap: var(--liwe3-space-2);
+	gap: 0.3rem;
+}
+
+/* small row action buttons */
+.actions-cell :global(.liwe3-btn) {
+	min-width: 1.75rem;
+	min-height: 1.75rem;
+	max-height: 2rem;
+	padding: 0.15rem 0.4rem;
+	font-size: var(--liwe3-text-sm, 0.875rem);
+}
+
+.actions-cell :global(.liwe3-btn svg) {
+	width: 1rem;
+	height: 1rem;
 }
 
 table {
 	width: 100%;
 	border-collapse: separate;
-	border-spacing: 0;
+	border-spacing: 0 7px;
 	border-radius: var(--liwe3-radius-md);
 }
 
@@ -570,6 +603,7 @@ thead {
 tr {
 	border-bottom: 1px solid var(--liwe3-border-subtle);
 	max-height: 2rem;
+	box-shadow: var(--liwe3-shadow-sm);
 	transition: background-color var(--liwe3-duration-fast) var(--liwe3-ease-out);
 }
 

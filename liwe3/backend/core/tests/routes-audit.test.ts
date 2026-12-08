@@ -82,7 +82,8 @@ describe('route gate migration (P0-1)', () => {
 
 	it('no NEW module started registering routes without a gate', () => {
 		const current = ungatedByModule();
-		const unexpected = Object.keys( current ).filter( ( m ) => !( m in ALLOWLIST ) );
+		// A module outside the list is fine as long as every route has a gate (e.g. an app module kept under liwe3/modules)
+		const unexpected = Object.keys( current ).filter( ( m ) => !( m in ALLOWLIST ) && current[m] > 0 );
 		expect( unexpected, `modules with un-tracked un-gated routes: ${unexpected.join( ', ' )}` ).toEqual( [] );
 	});
 });

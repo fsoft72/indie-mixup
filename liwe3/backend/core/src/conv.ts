@@ -125,3 +125,20 @@ export const toNumDecimal = ( num : number, dec : number ) : number => {
 
 	return parseFloat( n );
 };
+
+/**
+ * GLOBAL euro formatter for backend texts and PDFs: Italian format with `.` for thousands and `,` for decimals,
+ * the thousands separator being always present (1.494,29).
+ * @param cents - the amount in integer cents
+ * @param withSymbol - when true (default) appends ` €`
+ * @returns for example `1.494,29 €`, or '-' when the amount is not a finite number
+ */
+export const formatEuroCents = ( cents : number | null | undefined, withSymbol = true ) : string => {
+	if ( typeof cents !== 'number' || !Number.isFinite( cents ) ) return '-';
+
+	const [ interi, decimali ] = Math.abs( cents / 100 ).toFixed( 2 ).split( '.' );
+	const segno = cents < 0 && Number( interi + decimali ) !== 0 ? '-' : '';
+	const text = `${segno}${interi.replace( /\B(?=(\d{3})+(?!\d))/g, '.' )},${decimali}`;
+
+	return withSymbol ? `${text} €` : text;
+};

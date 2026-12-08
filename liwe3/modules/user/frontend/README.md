@@ -24,7 +24,7 @@ import { storeUser, userStoreUpdate } from '@frontend/modules-user';
 
 ## Components
 
-- `Login` - User login form with 2FA support
+- `Login` - User login form with 2FA support. Every text can be changed with the `texts` prop (a partial `LoginTexts`, missing keys keep the English default); `LOGIN_TEXTS_IT` is a ready Italian set: `<Login texts={LOGIN_TEXTS_IT} onsuccess={...} />`
 - `Logout` - User logout component
 - `UserProfile` - Complete user profile management
 - `UserAdminList` - Admin interface for user management

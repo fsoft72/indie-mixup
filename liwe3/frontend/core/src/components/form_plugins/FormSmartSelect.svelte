@@ -24,6 +24,24 @@ const currentValue = $derived.by( () => {
 	const val = _v( field );
 	return val ?? ( field?.extra?.multiple ? [] : '' );
 } );
+
+/**
+ * Sort the options alphabetically by label (case and accent insensitive, numbers
+ * in natural order). Options with an empty value ("none" entries) stay first.
+ * Set `extra.sort = false` to keep the order given by the caller.
+ */
+const sortedOptions = $derived.by( () => {
+	const opts = field?.options ?? [];
+	if ( field?.extra?.sort === false ) return opts;
+
+	const collator = new Intl.Collator( 'it', { sensitivity: 'base', numeric: true } );
+	const isEmpty = ( o : { value : string } ) => o.value === '' || o.value === null || o.value === undefined;
+
+	return [ ...opts ].sort( ( a, b ) => {
+		if ( isEmpty( a ) !== isEmpty( b ) ) return isEmpty( a ) ? -1 : 1;
+		return collator.compare( a.label ?? '', b.label ?? '' );
+	} );
+} );
 </script>
 
 <div class="form-smart-select">
@@ -32,10 +50,10 @@ const currentValue = $derived.by( () => {
 	{/if}
 	<SmartSelect
 		value={currentValue}
-		options={field?.options ?? []}
+		options={sortedOptions}
 		placeholder={field?.placeholder ?? 'Select an option'}
 		multiple={field?.extra?.multiple ?? false}
-		searchable={field?.extra?.searchable ?? false}
+		searchable={field?.extra?.searchable ?? true}
 		disabled={field?.extra?.disabled ?? false}
 		{...field?.extra ?? {}}
 		{...props}

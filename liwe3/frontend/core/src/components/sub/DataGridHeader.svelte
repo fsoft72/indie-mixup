@@ -73,13 +73,17 @@ tr:hover {
 	background-color: var(--liwe3-surface-sunken) !important;
 }
 
+/* column header row: gradient strip with small uppercase labels */
 th {
 	text-align: left;
 	padding: var(--liwe3-space-2) var(--liwe3-space-3);
-	font-weight: var(--liwe3-weight-medium);
-	color: var(--liwe3-text);
-	background-color: var(--liwe3-surface-sunken);
-	border-bottom: 1px solid var(--liwe3-border-subtle);
+	font-size: var(--liwe3-text-xs, 0.75rem);
+	font-weight: var(--liwe3-weight-semibold);
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	color: var(--liwe3-text-muted, var(--liwe3-text));
+	background: linear-gradient(180deg, color-mix(in oklch, var(--liwe3-primary) 10%, var(--liwe3-surface-sunken)), var(--liwe3-surface-sunken));
+	border-bottom: 2px solid color-mix(in oklch, var(--liwe3-primary) 35%, transparent);
 	cursor: pointer;
 	position: relative;
 	user-select: none;

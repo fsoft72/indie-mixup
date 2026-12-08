@@ -23,6 +23,7 @@ let { value, options = [], placeholder, multiple = false, searchable = false, di
 	data-searchable={searchable}
 	data-disabled={disabled}
 	data-options-count={options.length}
+	data-options-order={options.map( ( o ) => o.label ).join( '|' )}
 >
 	<button type="button" onclick={() => onchange?.( 'opt-1' )}>trigger-change</button>
 </div>

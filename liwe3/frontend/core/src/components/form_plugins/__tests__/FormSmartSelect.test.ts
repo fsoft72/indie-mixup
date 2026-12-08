@@ -74,4 +74,50 @@ describe('FormSmartSelect', () => {
 
 		expect( onchange ).toHaveBeenCalledWith( 'country', 'opt-1', baseField );
 	});
+
+	it('sorts the options alphabetically, keeping the empty-value option first', () => {
+		const field : FormField = {
+			name: 'cliente',
+			options: [
+				{ label: 'Zeta', value: 'z' },
+				{ label: 'Nessuno', value: '' },
+				{ label: 'alfa', value: 'a' },
+				{ label: 'Élite', value: 'e' },
+				{ label: 'Beta 10', value: 'b10' },
+				{ label: 'Beta 2', value: 'b2' },
+			],
+		};
+		render( FormSmartSelect, { props: { field, name: 'cliente', _v: () => '', onchange: vi.fn() } } );
+
+		expect( screen.getByTestId( 'smart-select-stub' ) ).toHaveAttribute(
+			'data-options-order',
+			'Nessuno|alfa|Beta 2|Beta 10|Élite|Zeta',
+		);
+	});
+
+	it('keeps the given order when extra.sort is false', () => {
+		const field : FormField = {
+			name: 'stato',
+			extra: { sort: false },
+			options: [
+				{ label: 'Zeta', value: 'z' },
+				{ label: 'Alfa', value: 'a' },
+			],
+		};
+		render( FormSmartSelect, { props: { field, name: 'stato', _v: () => '', onchange: vi.fn() } } );
+
+		expect( screen.getByTestId( 'smart-select-stub' ) ).toHaveAttribute( 'data-options-order', 'Zeta|Alfa' );
+	});
+
+	it('is searchable by default and can opt out', () => {
+		const { unmount } = render( FormSmartSelect, {
+			props: { field: baseField, name: 'country', _v: () => '', onchange: vi.fn() },
+		} );
+		expect( screen.getByTestId( 'smart-select-stub' ) ).toHaveAttribute( 'data-searchable', 'true' );
+		unmount();
+
+		const field : FormField = { ...baseField, extra: { searchable: false } };
+		render( FormSmartSelect, { props: { field, name: 'country', _v: () => '', onchange: vi.fn() } } );
+		expect( screen.getByTestId( 'smart-select-stub' ) ).toHaveAttribute( 'data-searchable', 'false' );
+	});
 });

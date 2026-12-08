@@ -1,5 +1,7 @@
 <script lang="ts">
 import { Input } from '@frontend/liwe3';
+import { onMount } from 'svelte';
+import { type LoginTexts, fillText, loginTexts } from '../login-texts';
 import storeUser from '../store.svelte';
 import type { UserLogin } from '../types';
 
@@ -11,14 +13,18 @@ interface Props {
 	onerror? : ( message : string ) => void;
 	verificationError? : boolean;
 	userEmail? : string;
+	/** Texts to change (e.g. `LOGIN_TEXTS_IT`), missing keys keep the English default */
+	texts? : Partial<LoginTexts>;
 }
 
-let { onsuccess, onerror, verificationError = false, userEmail = '' } : Props = $props();
+let { onsuccess, onerror, verificationError = false, userEmail = '', texts } : Props = $props();
+
+const t = $derived( loginTexts( texts ) );
 
 let username = $state( '' );
 let password = $state( '' );
 let code = $state( '' );
-let step : 'login' | 'domain' | '2fa' | 'change_password' = $state( 'login' );
+let step : 'login' | 'domain' | '2fa' | 'change_password' | 'forgot' | 'reset' = $state( 'login' );
 let domains : string[] = $state( [] );
 let pendingToken = $state( '' );
 let newPassword = $state( '' );
@@ -29,6 +35,43 @@ let loginError = $state( '' );
 let resendLoading = $state( false );
 let resendSuccess = $state( false );
 let resendError = $state( '' );
+
+let forgotEmail = $state( '' );
+let forgotSent = $state( false );
+let resetToken = $state( '' );
+let resetDone = $state( false );
+
+// The link in the reset email opens the login page with ?reset_token=...
+onMount( () => {
+	const token = new URLSearchParams( window.location.search ).get( 'reset_token' );
+	if ( !token ) return;
+
+	resetToken = token;
+	newPassword = '';
+	newPasswordConfirm = '';
+	step = 'reset';
+} );
+
+/** Asks the backend to email a reset link. The answer is the same for unknown emails */
+const doForgot = async () => {
+	if ( !forgotEmail.trim() ) return fail( t.forgot_email_missing );
+
+	const res = await storeUser.forgotPassword( forgotEmail.trim() );
+	if ( !res.ok ) return fail( res.error?.message || t.forgot_send_failed );
+
+	forgotSent = true;
+};
+
+/** Validates the new password and sets it with the emailed token */
+const doReset = async () => {
+	if ( newPassword.length < PASSWORD_MIN_LENGTH ) return fail( fillText( t.password_too_short, { min: PASSWORD_MIN_LENGTH } ) );
+	if ( newPassword !== newPasswordConfirm ) return fail( t.passwords_mismatch );
+
+	const res = await storeUser.resetPassword( resetToken, newPassword );
+	if ( !res.ok ) return fail( res.error?.message || t.reset_failed );
+
+	resetDone = true;
+};
 
 const fail = ( message : string ) => {
 	if ( onerror ) return onerror( message );
@@ -52,6 +95,10 @@ const startPasswordChange = ( data : UserLogin ) => {
 
 /** Goes back to the login form, forgetting the domains and the password kept for the domain choice */
 const backToLogin = () => {
+	if ( resetToken ) window.history.replaceState( {}, '', window.location.pathname );
+	resetToken = '';
+	forgotSent = false;
+	loginError = '';
 	step = 'login';
 	domains = [];
 	password = '';
@@ -59,8 +106,8 @@ const backToLogin = () => {
 
 /** Validates the new password and completes the login with it */
 const doChangePassword = async () => {
-	if ( newPassword.length < PASSWORD_MIN_LENGTH ) return fail( `The password must be at least ${PASSWORD_MIN_LENGTH} characters long` );
-	if ( newPassword !== newPasswordConfirm ) return fail( 'The two passwords do not match' );
+	if ( newPassword.length < PASSWORD_MIN_LENGTH ) return fail( fillText( t.password_too_short, { min: PASSWORD_MIN_LENGTH } ) );
+	if ( newPassword !== newPasswordConfirm ) return fail( t.passwords_mismatch );
 
 	const res = await storeUser.changeExpiredPassword( pendingToken, newPassword );
 	if ( !res.ok ) {
@@ -68,10 +115,10 @@ const doChangePassword = async () => {
 		if ( res.status === 401 ) {
 			step = 'login';
 			password = '';
-			return fail( 'Your session has expired, please log in again' );
+			return fail( t.session_expired );
 		}
 
-		return fail( res.error?.message || 'Could not change the password' );
+		return fail( res.error?.message || t.change_password_failed );
 	}
 
 	onsuccess?.();
@@ -93,17 +140,19 @@ const doLogin = async ( e? : Event, domain? : string ) => {
 
 	try {
 		if ( step === 'change_password' ) return await doChangePassword();
+		if ( step === 'forgot' ) return await doForgot();
+		if ( step === 'reset' ) return await doReset();
 
 		if ( step === '2fa' ) {
 			const res = await storeUser.verify2fa( pendingToken, code.trim() );
-			if ( !res.ok ) return fail( res.error.message || 'Invalid 2FA code' );
+			if ( !res.ok ) return fail( res.error?.message || t.tfa_invalid );
 			if ( res.data?.requires_password_change ) return startPasswordChange( res.data );
 			onsuccess?.();
 			return;
 		}
 
 		const res = await storeUser.login( username, password, domain );
-		if ( !res.ok ) return fail( res.error.message || 'Login failed' );
+		if ( !res.ok ) return fail( res.error?.message || t.login_failed );
 
 		if ( res.data?.requires_domain_choice ) {
 			domains = res.data.domains ?? [];
@@ -129,8 +178,10 @@ const doLogin = async ( e? : Event, domain? : string ) => {
 const forgotPassword = ( e : Event ) => {
 	e.preventDefault();
 	e.stopPropagation();
-	// Implement forgot password logic here
-	console.log( 'Forgot password clicked' );
+	forgotEmail = username.includes( '@' ) ? username : '';
+	forgotSent = false;
+	loginError = '';
+	step = 'forgot';
 };
 
 const resendVerification = async ( e : Event ) => {
@@ -139,7 +190,7 @@ const resendVerification = async ( e : Event ) => {
 
 	const emailToResend = userEmail || username;
 	if ( !emailToResend ) {
-		resendError = 'Please enter your email address';
+		resendError = t.resend_email_missing;
 		return;
 	}
 
@@ -159,10 +210,10 @@ const resendVerification = async ( e : Event ) => {
 		if ( result.success ) {
 			resendSuccess = true;
 		} else {
-			resendError = result.error || 'Failed to resend verification email';
+			resendError = result.error || t.resend_failed;
 		}
 	} catch ( error ) {
-		resendError = 'Network error. Please try again later.';
+		resendError = t.network_error;
 	} finally {
 		resendLoading = false;
 	}
@@ -170,12 +221,65 @@ const resendVerification = async ( e : Event ) => {
 </script>
 
 <div class="login-cnt form-container">
-	{#if step === 'change_password'}
+	{#if step === 'forgot'}
+		{#if forgotSent}
+			<p class="success-message">{t.forgot_sent}</p>
+			<div class="btns">
+				<button type="button" class="back-btn" onclick={backToLogin}>{t.back_to_login}</button>
+			</div>
+		{:else}
+			<p class="tfa-message">{t.forgot_intro}</p>
+			{#if loginError}
+				<p class="error-message">{loginError}</p>
+			{/if}
+			<Input
+				name="forgot_email"
+				label={t.email_label}
+				type="text"
+				required={true}
+				bind:value={forgotEmail}
+			/>
+			<div class="btns">
+				<button type="button" class="back-btn" onclick={backToLogin} disabled={loading}>{t.back}</button>
+				<button type="submit" disabled={loading} onclick={doLogin}>{loading ? t.sending : t.send_link}</button>
+			</div>
+		{/if}
+	{:else if step === 'reset'}
+		{#if resetDone}
+			<p class="success-message">{t.reset_done}</p>
+			<div class="btns">
+				<button type="button" class="back-btn" onclick={backToLogin}>{t.go_to_login}</button>
+			</div>
+		{:else}
+			<p class="tfa-message">{t.reset_intro}</p>
+			{#if loginError}
+				<p class="error-message">{loginError}</p>
+			{/if}
+			<Input
+				name="reset_password"
+				label={t.new_password_label}
+				type="password"
+				required={true}
+				bind:value={newPassword}
+			/>
+			<Input
+				name="reset_password_confirm"
+				label={t.confirm_password_label}
+				type="password"
+				required={true}
+				bind:value={newPasswordConfirm}
+			/>
+			<div class="btns">
+				<button type="button" class="back-btn" onclick={backToLogin} disabled={loading}>{t.cancel}</button>
+				<button type="submit" disabled={loading} onclick={doLogin}>{loading ? t.saving : t.set_new_password}</button>
+			</div>
+		{/if}
+	{:else if step === 'change_password'}
 		<p class="tfa-message">
 			{#if changeReason === 'age'}
-				Your password has expired. Choose a new one to continue.
+				{t.password_expired}
 			{:else}
-				You must choose a new password before you can continue.
+				{t.password_change_required}
 			{/if}
 		</p>
 		{#if loginError}
@@ -183,25 +287,25 @@ const resendVerification = async ( e : Event ) => {
 		{/if}
 		<Input
 			name="new_password"
-			label="New Password"
+			label={t.new_password_label}
 			type="password"
 			required={true}
 			bind:value={newPassword}
 		/>
 		<Input
 			name="new_password_confirm"
-			label="Confirm New Password"
+			label={t.confirm_password_label}
 			type="password"
 			required={true}
 			bind:value={newPasswordConfirm}
 		/>
 		<div class="btns">
-			<button type="button" class="back-btn" onclick={() => ( step = 'login' )} disabled={loading}>Back</button>
-			<button type="submit" disabled={loading} onclick={doLogin}>{loading ? 'Saving...' : 'Change password'}</button>
+			<button type="button" class="back-btn" onclick={() => ( step = 'login' )} disabled={loading}>{t.back}</button>
+			<button type="submit" disabled={loading} onclick={doLogin}>{loading ? t.saving : t.change_password}</button>
 		</div>
 	{:else if step === 'domain'}
 		<p class="tfa-message">
-			These credentials are valid in more than one domain. Choose where to log in.
+			{t.domain_intro}
 		</p>
 		{#if loginError}
 			<p class="error-message">{loginError}</p>
@@ -214,34 +318,34 @@ const resendVerification = async ( e : Event ) => {
 			{/each}
 		</ul>
 		<div class="btns">
-			<button type="button" class="back-btn" onclick={backToLogin} disabled={loading}>Back</button>
+			<button type="button" class="back-btn" onclick={backToLogin} disabled={loading}>{t.back}</button>
 		</div>
 	{:else if step === '2fa'}
 		<p class="tfa-message">
-			Enter the 6-digit code from your authenticator app, or one of your recovery codes.
+			{t.tfa_intro}
 		</p>
 		{#if loginError}
 			<p class="error-message">{loginError}</p>
 		{/if}
 		<Input
 			name="code"
-			label="2FA Code"
+			label={t.tfa_label}
 			type="text"
 			required={true}
 			bind:value={code}
 		/>
 		<div class="btns">
-			<button type="button" class="back-btn" onclick={() => ( step = 'login' )} disabled={loading}>Back</button>
-			<button type="submit" disabled={loading} onclick={doLogin}>{loading ? 'Verifying...' : 'Verify'}</button>
+			<button type="button" class="back-btn" onclick={() => ( step = 'login' )} disabled={loading}>{t.back}</button>
+			<button type="submit" disabled={loading} onclick={doLogin}>{loading ? t.verifying : t.verify}</button>
 		</div>
 	{:else}
 		{#if verificationError}
 			<div class="verification-alert">
 				<p class="alert-message">
-					⚠️ Please verify your email address before logging in. Check your inbox for the verification link.
+					{t.verify_email_alert}
 				</p>
 				{#if resendSuccess}
-					<p class="success-message">✓ Verification email sent! Please check your inbox.</p>
+					<p class="success-message">{t.verification_sent}</p>
 				{:else if resendError}
 					<p class="error-message">{resendError}</p>
 				{:else}
@@ -251,7 +355,7 @@ const resendVerification = async ( e : Event ) => {
 						onclick={resendVerification}
 						disabled={resendLoading}
 					>
-						{resendLoading ? 'Sending...' : 'Resend Verification Email'}
+						{resendLoading ? t.sending : t.resend_verification}
 					</button>
 				{/if}
 			</div>
@@ -262,21 +366,21 @@ const resendVerification = async ( e : Event ) => {
 		{/if}
 		<Input
 			name="username"
-			label="Username / Email"
+			label={t.username_label}
 			type="text"
 			required={true}
 			bind:value={username}
 		/>
 		<Input
 			name="password"
-			label="Password"
+			label={t.password_label}
 			type="password"
 			required={true}
 			bind:value={password}
 		/>
 		<div class="btns">
-			<a href="/user/forgot" onclick={forgotPassword}>Forgot password?</a>
-			<button type="submit" disabled={loading} onclick={doLogin}>{loading ? 'Logging in...' : 'Login'}</button>
+			<a href="/user/forgot" onclick={forgotPassword}>{t.forgot_password_link}</a>
+			<button type="submit" disabled={loading} onclick={doLogin}>{loading ? t.logging_in : t.login}</button>
 		</div>
 	{/if}
 </div>

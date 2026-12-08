@@ -38,3 +38,5 @@ export { user_password_change_expired, type UserPasswordChangeExpiredParams } fr
 export { user_set_password_max_age, type UserSetPasswordMaxAgeParams } from './user-set-password_max_age';
 export { user_register, type UserRegisterParams } from './user-register';
 export { user_register_config } from './user-register-config';
+export { user_password_forgot, type UserPasswordForgotParams } from './user-password-forgot';
+export { user_password_reset, type UserPasswordResetParams } from './user-password-reset';

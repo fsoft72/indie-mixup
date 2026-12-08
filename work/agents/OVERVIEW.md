@@ -81,7 +81,7 @@ app/backend/
 
 `wrangler.jsonc` needs, per named environment (`env.stage`, `env.prod`), an explicit `ALLOWED_ORIGINS`, a `ratelimits` block (`RL_AUTH` / `RL_2FA`), and the D1/KV/R2 bindings - none of these are inherited from the top level. `LIWE3-BACKEND.md` -> "Environment variables & bindings" has the details and the fail-fast rules.
 
-**Which modules the app uses.** `app/backend/src/index.ts` is the source of truth: every module imported from `@backend-modules/<name>` is a module of the app. The files around it are derived from it by `work/scripts/sync_modules.py` (`app/backend/package.json`, the root `tsconfig.backend.json`, `composite` / `references` of the backend `tsconfig.json`). The root `pnpm dev` / `predev` build and watch only those modules (plus their workspace dependencies, and the frontend packages listed in `app/frontend/package.json`), not every package of `/liwe3`. See `MODULE_CREATION.md` -> "Backend Type-Check Watcher".
+**Which modules the app uses.** `app/backend/src/index.ts` is the source of truth: every module imported from `@backend-modules/<name>` is a module of the app. The files around it are derived from it by `work/scripts/sync_modules.py` (`app/backend/package.json`, the root `tsconfig.backend.json`, `composite` / `references` of the backend `tsconfig.json`). `pnpm run predev` builds only those modules (plus their workspace dependencies, and the frontend packages listed in `app/frontend/package.json`), not every package of `/liwe3`. Build on demand after each change, without the root `pnpm dev` watcher. See `MODULE_CREATION.md` -> "Backend Type Check".
 
 ### `/app/frontend/`
 

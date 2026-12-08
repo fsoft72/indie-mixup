@@ -16,6 +16,14 @@
 # The old single file scripts/data/liwe3-update.conf is still honoured, with a
 # warning: move its entries to the .local.conf file.
 #
+# Files removed upstream: the list of the files installed by the last run is
+# kept in scripts/data/liwe3-update.manifest (commit it with the update). A file
+# listed there that is no longer in cf-liwe3-ng is deleted from the app, unless
+# it now matches [skip] or [copy-if-missing]. Files the app added on its own are
+# never in the manifest, so they are never deleted. On the first run (no
+# manifest yet) nothing is deleted: the tracked files under liwe3/ that are not
+# in cf-liwe3-ng are listed, to be checked and removed by hand.
+#
 # Options:
 #   --force     skip the "working tree must be clean" check
 #   --dry-run   print what would be copied/skipped without touching the disk
@@ -33,6 +41,9 @@ REPO_BRANCH="master"
 DEFAULTS_CONFIG="scripts/data/liwe3-update.defaults.conf"
 LOCAL_CONFIG="scripts/data/liwe3-update.local.conf"
 LEGACY_CONFIG="scripts/data/liwe3-update.conf"
+MANIFEST="scripts/data/liwe3-update.manifest"
+# Directory owned entirely by cf-liwe3-ng: on the first run its extra files are reported
+VENDOR_DIR="liwe3/"
 
 FORCE=0
 DRY_RUN=0
@@ -185,21 +196,48 @@ for conf in "$SRC/$DEFAULTS_CONFIG" "$LOCAL_CONFIG" "$LEGACY_CONFIG"; do
     while IFS= read -r line; do [ -n "$line" ] && KEEP_LIST+=("$line"); done < <(_parse_section "$conf" copy-if-missing)
 done
 
+# _is_ruled PATH
+# Returns 0 if PATH matches [skip] or [copy-if-missing]: such a path belongs to
+# the app once it exists, so it is neither listed in the manifest nor deleted.
+_is_ruled() {
+    if [ ${#SKIP_LIST[@]} -gt 0 ] && _matches "$1" "${SKIP_LIST[@]}"; then return 0; fi
+    if [ ${#KEEP_LIST[@]} -gt 0 ] && _matches "$1" "${KEEP_LIST[@]}"; then return 0; fi
+    return 1
+}
+
+# Identifies the installed version in the manifest header
+if [ -d "$SRC/.git" ]; then
+    SOURCE_ID="$(git -C "$SRC" rev-parse HEAD)"
+else
+    SOURCE_ID="archive $(basename "$TAR_FILE")"
+fi
+
 # --- Copy tracked files --------------------------------------------------
 
 copied=0
 skipped_skip=0
 skipped_exist=0
 
+# Every file of the source, to tell which manifest entries were removed upstream
+declare -A IN_SOURCE=()
+# Files installed by this run: the next manifest
+INSTALLED=()
+
 while IFS= read -r file; do
+    IN_SOURCE["$file"]=1
+
     if [ ${#SKIP_LIST[@]} -gt 0 ] && _matches "$file" "${SKIP_LIST[@]}"; then
         skipped_skip=$((skipped_skip + 1))
         continue
     fi
 
-    if [ ${#KEEP_LIST[@]} -gt 0 ] && _matches "$file" "${KEEP_LIST[@]}" && [ -e "$file" ]; then
-        skipped_exist=$((skipped_exist + 1))
-        continue
+    if [ ${#KEEP_LIST[@]} -gt 0 ] && _matches "$file" "${KEEP_LIST[@]}"; then
+        if [ -e "$file" ]; then
+            skipped_exist=$((skipped_exist + 1))
+            continue
+        fi
+    else
+        INSTALLED+=("$file")
     fi
 
     if [ $DRY_RUN -eq 1 ]; then
@@ -211,6 +249,48 @@ while IFS= read -r file; do
     copied=$((copied + 1))
 done < <(_list_source_files)
 
+# --- Delete files removed upstream ---------------------------------------
+
+deleted=0
+orphans=()
+
+if [ -f "$MANIFEST" ]; then
+    while IFS= read -r file; do
+        case "$file" in "" | "#"*) continue ;; esac
+        [ -n "${IN_SOURCE[$file]:-}" ] && continue
+        _is_ruled "$file" && continue
+        [ -e "$file" ] || continue
+
+        if [ $DRY_RUN -eq 1 ]; then
+            echo "would delete: $file"
+        else
+            rm -f "$file"
+            # drop the directories left empty, up to the repo root
+            rmdir -p --ignore-fail-on-non-empty "$(dirname "$file")" 2>/dev/null || true
+        fi
+        deleted=$((deleted + 1))
+    done < "$MANIFEST"
+else
+    # First run: no record of what was installed before, so only report the
+    # vendor files that cf-liwe3-ng no longer has
+    while IFS= read -r file; do
+        [ -n "${IN_SOURCE[$file]:-}" ] && continue
+        _is_ruled "$file" && continue
+        orphans+=("$file")
+    done < <(git ls-files -- "$VENDOR_DIR")
+fi
+
+# --- Manifest ------------------------------------------------------------
+
+if [ $DRY_RUN -eq 0 ]; then
+    mkdir -p "$(dirname "$MANIFEST")"
+    {
+        echo "# Files installed by scripts/liwe3-update.sh: generated, do not edit, commit it."
+        echo "# Source: $SOURCE_ID"
+        printf '%s\n' "${INSTALLED[@]}" | LC_ALL=C sort
+    } > "$MANIFEST"
+fi
+
 # --- Summary -----------------------------------------------------------
 
 echo
@@ -220,6 +300,15 @@ fi
 echo "Copied:               $copied"
 echo "Skipped ([skip]):      $skipped_skip"
 echo "Skipped (already here): $skipped_exist"
+echo "Deleted (removed upstream): $deleted"
+
+if [ ${#orphans[@]} -gt 0 ]; then
+    echo
+    echo "No $MANIFEST yet, so nothing was deleted. These tracked files under"
+    echo "$VENDOR_DIR are not in cf-liwe3-ng any more: check them and remove them by hand"
+    echo "(git rm), the next runs will handle removals on their own:"
+    printf '  %s\n' "${orphans[@]}"
+fi
 echo "Done."
 
 }

@@ -14,7 +14,6 @@ import { PermsSelector } from '@frontend-modules/system';
 import UserCreate from './UserCreate.svelte';
 import ChangePassword from './ChangePassword.svelte';
 import UserEdit from './UserEdit.svelte';
-import { goto } from '$app/navigation';
 import { type User } from '../types';
 import { dialogAdd, toastAdd } from '@liwe3/webcomponents-svelte';
 import { user_set_email_verified, user_set_enabled } from '../actions';
@@ -26,9 +25,11 @@ interface Props {
 	domain? : string;
 	onbeforeuserperms? : ( userId : number, perms : string[] ) => Promise<LiWEResponse<boolean>>;
 	onuserpermsset? : ( user : UserAuth ) => void;
+	/** Route to open after impersonating a user. Defaults to the root */
+	impersonateURL? : string;
 }
 
-let { domain, onbeforeuserperms, onuserpermsset } : Props = $props();
+let { domain, onbeforeuserperms, onuserpermsset, impersonateURL = '/' } : Props = $props();
 
 const fields : DataGridField[] = [
 	{
@@ -86,21 +87,17 @@ if ( !domain )
 	);
 
 let currUser : DataGridRow | null = $state( null );
-let buttons : DataGridButton[] = [];
 let showPermsModal = $state( false );
 let showCreateUserModal = $state( false );
 let showChangePasswordModal = $state( false );
 let showEditModal = $state( false );
 
-// Add buttons depening on user perms
-if ( has_perm( storeUser.user, 'user.create' ) )
-{
-	buttons.push( {
-		label: 'Create User',
-		mode: 'neutral',
-		onclick: () => showCreateUserModal = true,
-	} );
-}
+// Grid buttons, derived from the current user perms
+const buttons : DataGridButton[] = $derived(
+	has_perm( storeUser.user, 'user.create' )
+		? [ { label: 'Create User', mode: 'neutral', onclick: () => showCreateUserModal = true } ]
+		: [],
+);
 
 const userDel = async ( user : DataGridRow ) => {
 	const dialog = dialogAdd(
@@ -163,57 +160,38 @@ const onCellEdit = async ( row : DataGridRow, field : string, oldValue : any, ne
 	}
 };
 
-const actions : DataGridAction[] = $state( [] );
+/**
+ * Row actions, derived from the current user perms.
+ * Re-evaluated whenever the user store changes, so it does not depend on
+ * the timing of the user hydration or of the users list loading.
+ */
+const actions : DataGridAction[] = $derived.by( () => {
+	const list : DataGridAction[] = [];
+	const me = storeUser.user;
 
-const setActionButtons = () => {
-	if ( has_perm( storeUser.user, 'user.perms' ) )
-		actions.push(
-			{
-				label: 'Edit Perms',
-				icon: ShieldCheck,
-				mode: 'primary',
-				onclick: editPerms,
+	if ( has_perm( me, 'user.perms' ) ) list.push( { label: 'Edit Perms', icon: ShieldCheck, mode: 'primary', onclick: editPerms } );
+
+	if ( has_perm( me, 'user.change_identity' ) )
+		list.push( {
+			label: 'Impersonate',
+			icon: Identification,
+			mode: 'secondary',
+			onclick: async ( user : DataGridRow ) => {
+				await storeUser.changeIdentity( user.id );
+				// Full page load: the app layout (landing redirect, stores) must restart as the new user
+				window.location.href = impersonateURL;
 			},
-		);
+		} );
 
-	if ( has_perm( storeUser.user, 'user.change_identity' ) )
-		actions.push(
-			{
-				label: 'Impersonate',
-				icon: Identification,
-				mode: 'secondary',
-				onclick: async ( user : DataGridRow ) => {
-					await storeUser.changeIdentity( user.id );
-					goto( '/modules' );
-				},
-			},
-		);
+	if ( has_perm( me, 'user.password' ) ) {
+		list.push( { label: 'Edit', icon: PencilSquare, mode: 'neutral', onclick: editUser } );
+		list.push( { label: 'Change Password', icon: Key, mode: 'accent', onclick: changePassword } );
+	}
 
-	if ( has_perm( storeUser.user, 'user.password' ) )
-		actions.push(
-			{
-				label: 'Edit',
-				icon: PencilSquare,
-				mode: 'neutral',
-				onclick: editUser,
-			},
-		);
+	if ( has_perm( me, 'user.delete' ) ) list.push( { label: 'Delete', icon: Trash, mode: 'error', onclick: userDel } );
 
-	if ( has_perm( storeUser.user, 'user.password' ) )
-		actions.push(
-			{
-				label: 'Change Password',
-				icon: Key,
-				mode: 'accent',
-				onclick: changePassword,
-			},
-		);
-
-	if ( has_perm( storeUser.user, 'user.delete' ) )
-		actions.push(
-			{ label: 'Delete', icon: Trash, mode: 'error', onclick: userDel },
-		);
-};
+	return list;
+} );
 
 const setUserPerms = async ( perms : string[] ) => {
 	if ( !currUser ) return;
@@ -233,7 +211,6 @@ const onusercreated = async ( resp : LiWEResponse<User> ) => {
 
 onMount( async () => {
 	await storeUserAdmin.load();
-	setActionButtons();
 } );
 </script>
 
@@ -249,6 +226,8 @@ onMount( async () => {
 {#if showPermsModal}
 	<Modal
 		title="Edit User Permissions"
+		size="lg"
+		padding="0"
 		onclose={() => ( showPermsModal = false )}
 		oncancel={() => ( showPermsModal = false )}
 		closeOnOutsideClick={false}

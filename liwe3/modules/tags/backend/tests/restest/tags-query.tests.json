@@ -1,0 +1,139 @@
+{
+	"actions": [
+		{
+			"title": "Create the query tags",
+			"method": "POST",
+			"url": "/api/tags/tag/add",
+			"body": { "name": "RT React", "slug": "rt-react", "weight": 2 },
+			"tests": [{ "field": "ok", "value": true }]
+		},
+		{
+			"method": "POST",
+			"url": "/api/tags/tag/add",
+			"body": { "name": "RT Vue", "slug": "rt-vue", "description": "progressive framework" },
+			"tests": [{ "field": "ok", "value": true }]
+		},
+		{
+			"title": "Bulk tag three projects",
+			"method": "POST",
+			"url": "/api/tags/bulk/add",
+			"body": { "tag_slugs": ["rt-react", "rt-vue"], "module": "rt-projects", "id_object": "p1" },
+			"tests": [
+				{ "field": "#data.tagged", "value": 2 },
+				{ "field": "#data.errors", "value": 0 }
+			]
+		},
+		{
+			"method": "POST",
+			"url": "/api/tags/bulk/add",
+			"body": { "tag_slugs": ["rt-react"], "module": "rt-projects", "id_object": "p2", "relevance": 0.5 },
+			"tests": [{ "field": "#data.tagged", "value": 1 }]
+		},
+		{
+			"method": "POST",
+			"url": "/api/tags/bulk/add",
+			"body": { "tag_slugs": ["rt-vue"], "module": "rt-projects", "id_object": "p3" },
+			"tests": [{ "field": "#data.tagged", "value": 1 }]
+		},
+		{
+			"title": "Bulk add reports the already assigned tags",
+			"method": "POST",
+			"url": "/api/tags/bulk/add",
+			"body": { "tag_slugs": ["rt-react", "rt-vue"], "module": "rt-projects", "id_object": "p1" },
+			"tests": [
+				{ "field": "#data.tagged", "value": 0 },
+				{ "field": "#data.errors", "value": 2 }
+			]
+		},
+		{
+			"title": "Bulk add with an unknown slug is rejected",
+			"method": "POST",
+			"url": "/api/tags/bulk/add",
+			"body": { "tag_slugs": ["rt-react", "rt-missing"], "module": "rt-projects", "id_object": "p9" },
+			"status_code": 404
+		},
+		{
+			"title": "Find objects carrying any of the tags",
+			"method": "POST",
+			"url": "/api/tags/find/by/tags",
+			"body": { "tag_slugs": ["rt-react", "rt-vue"], "target_module": "rt-projects" },
+			"tests": [
+				{ "field": "#data.objects", "value": 3 },
+				{ "field": "data.objects[0].id_object", "value": "p1" },
+				{ "field": "data.objects[0].affinityScore", "value": 3 },
+				{ "field": "data.objects[0].matchingTags", "value": 2 }
+			]
+		},
+		{
+			"title": "Find objects carrying all the tags, excluding none",
+			"method": "POST",
+			"url": "/api/tags/find/by/tags",
+			"body": { "tag_slugs": ["rt-react", "rt-vue"], "target_module": "rt-projects", "match_type": "all" },
+			"tests": [
+				{ "field": "#data.objects", "value": 1 },
+				{ "field": "data.objects[0].id_object", "value": "p1" }
+			]
+		},
+		{
+			"title": "Excluded objects are skipped",
+			"method": "POST",
+			"url": "/api/tags/find/by/tags",
+			"body": { "tag_slugs": ["rt-react", "rt-vue"], "target_module": "rt-projects", "exclude_objects": ["p1", "p3"] },
+			"tests": [
+				{ "field": "#data.objects", "value": 1 },
+				{ "field": "data.objects[0].id_object", "value": "p2" }
+			]
+		},
+		{
+			"title": "Find objects similar to p1",
+			"method": "POST",
+			"url": "/api/tags/find/by/affinity",
+			"body": { "source_id_object": "p1", "source_module": "rt-projects", "target_module": "rt-projects", "min_affinity_score": 0 },
+			"tests": [
+				{ "field": "#data.objects", "value": 2 },
+				{ "field": "data.objects[0].id_object", "value": "p2" },
+				{ "field": "data.objects[0].affinityScore", "value": 1 },
+				{ "field": "data.objects[1].id_object", "value": "p3" }
+			]
+		},
+		{
+			"title": "Search tags by description",
+			"method": "POST",
+			"url": "/api/tags/search",
+			"body": { "query": "progressive" },
+			"tests": [
+				{ "field": "#data.tags", "value": 1 },
+				{ "field": "data.tags[0].slug", "value": "rt-vue" }
+			]
+		},
+		{
+			"title": "Usage stats of a tag",
+			"method": "POST",
+			"url": "/api/tags/stats",
+			"body": { "tag_slug": "rt-react" },
+			"tests": [
+				{ "field": "#data.stats", "value": 1 },
+				{ "field": "data.stats[0].totalUsage", "value": 2 },
+				{ "field": "data.stats[0].moduleBreakdown", "value": "rt-projects:2" },
+				{ "field": "data.stats[0].manualTaggedCount", "value": 2 }
+			]
+		},
+		{
+			"title": "List the tagged objects of a module",
+			"method": "POST",
+			"url": "/api/tags/list/by/module",
+			"body": { "module": "rt-projects" },
+			"tests": [
+				{ "field": "#data.objects", "value": 3 },
+				{ "field": "data.objects[0].id_object", "value": "p1" },
+				{ "field": "data.objects[0].tagCount", "value": 2 }
+			]
+		},
+		{
+			"method": "POST",
+			"url": "/api/tags/list/by/module",
+			"body": { "module": "rt-projects", "min_tag_count": 2 },
+			"tests": [{ "field": "#data.objects", "value": 1 }]
+		}
+	]
+}

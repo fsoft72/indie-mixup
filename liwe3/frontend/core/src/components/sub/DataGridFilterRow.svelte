@@ -201,6 +201,7 @@ const filter_change_range = ( e : Event, field : DataGridField, which : 'v1' | '
 <style>
 .filter {
 	vertical-align: top;
+	background-color: var(--liwe3-surface);
 }
 
 .filter-select {

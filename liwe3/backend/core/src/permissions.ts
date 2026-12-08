@@ -29,9 +29,12 @@ const PERMISSIONS_REGISTRY : Record<string, SystemPermission[]> = {};
  * This data is consumed by `/system/admin/permissions/list` endpoint
  *
  * @param {string} module - The module name
- * @returns {boolean} - Success status
+ * @returns {boolean} - Success status (a module with an empty list registers nothing and succeeds)
  */
 export const permissions_register = ( _params : SystemPermissionsRegisterParams ) : boolean => {
+	// A module whose endpoints are all `LOGGED` has no permissions of its own: nothing to register, and not an error
+	if ( Array.isArray( _params?.perms ) && _params.perms.length === 0 ) return true;
+
 	const validation = SystemPermissionsRegisterSchema.safeParse( _params );
 	if ( !validation.success ) {
 		console.error( `=== System: Failed to register permissions for module '${_params.module}': ${validation.error.message}` );

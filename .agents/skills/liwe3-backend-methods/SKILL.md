@@ -67,6 +67,6 @@ For each method file in the methods directory:
   3. Create test files under `app/modules/<module_name>/tests/restest/` starting with the entry point file `all.json` (which must import the admin-login and test-enter helper suites) and followed by specific feature tests (e.g. `crud.tests.json`).
   4. Launch ResTest against the module by executing:
      ```bash
-     pnpm test:restest @backend/modules/<module_name>
+     pnpm test:restest @backend-modules/<module_name>
      ```
 - Present the list of implemented methods and test results to the user.

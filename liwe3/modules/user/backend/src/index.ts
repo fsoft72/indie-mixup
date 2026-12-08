@@ -23,6 +23,8 @@ import {
 	user_oauth_provider_enable,
 	user_oauth_provider_list,
 	user_password_change_expired,
+	user_password_forgot,
+	user_password_reset,
 	user_perms_set,
 	user_register,
 	user_register_config,
@@ -90,6 +92,9 @@ export const module_init = async ( app : LiWEApp ) => {
 	app.hono.use( '/api/user/2fa/verify', rateLimitMiddleware( 'RL_2FA', ipPathKey ) );
 	// Unauthenticated and it triggers an outbound email: rate limit per IP.
 	app.hono.use( '/api/user/email/resend', rateLimitMiddleware( 'RL_AUTH', ipKey ) );
+	// Forgot password: outbound email. Reset: the emailed token is the credential and it hashes a password.
+	app.hono.use( '/api/user/password/forgot', rateLimitMiddleware( 'RL_AUTH', ipKey ) );
+	app.hono.use( '/api/user/password/reset', rateLimitMiddleware( 'RL_AUTH', ipKey ) );
 	// Unauthenticated, hashes a password, sends an email and checks the auth code: rate limit per IP.
 	app.hono.use( '/api/user/register', rateLimitMiddleware( 'RL_AUTH', ipKey ) );
 	/*=== f2c_end module_init ===*/
@@ -161,6 +166,10 @@ export const module_init = async ( app : LiWEApp ) => {
 	app.hono.post( '/api/user/password/change-expired', routeBody( user_password_change_expired, { perms: PUBLIC } ) );
 
 	app.hono.post( '/api/user/set/password_max_age', routeBody( user_set_password_max_age, { perms: [ USER_PERM_PASSWORD ] } ) );
+
+	app.hono.post( '/api/user/password/forgot', routeBody( user_password_forgot, { perms: PUBLIC } ) );
+
+	app.hono.post( '/api/user/password/reset', routeBody( user_password_reset, { perms: PUBLIC } ) );
 
 	app.hono.post( '/api/user/register', routeBody( user_register, { perms: PUBLIC } ) );
 
